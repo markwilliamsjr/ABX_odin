@@ -2,6 +2,7 @@
 
 ## Date
 
+2026-11-29 (Phase 2 steps 4–7 implemented; determinism jitter check run)
 2026-11-28 (health restore policy and regenerative shield node decided)
 2026-11-26 (docs/tmp folded into the roadmap; Phase 3B scrolling background
 decided)
@@ -76,6 +77,64 @@ Settled the near-term open items:
   the shield at a reduced multiplier. HUD is a PoE-style overlay with a combined
   scale. Decisions: `DECISIONS.md` "Health restore policy" and "Regenerative
   shield".
+
+## Phase 2 steps 4–7 and verification (2026-11-29)
+
+Steps 4–7 of `docs/plans/archive/2-determinism.md` are implemented, and the
+deterministic decision checks were run. The instrumented build was a copy of
+`src/` under `/tmp`, so no temporary edit ever existed in the working tree.
+
+- **Comparisons.** Spawn and dive gates are integer comparisons against
+  `spawn_delay_ticks`/`dive_delay_ticks`; each adds `ticks_this_frame`, compares
+  `>=`, and subtracts the delay once, so a multi-tick frame still spawns one
+  enemy and selects one diver.
+- **Dive gate.** The `sdl.GetTicks() >= formation_complete_tick` comparison was
+  deleted, not converted. `wave_dive_update`'s `!formation_complete` early return
+  already gates diving. `level.odin` no longer reads the clock, and
+  `formation_complete_tick` now has no reader outside the verification log.
+- **Formation completion.** `world_update` derives
+  `tick_step = ticks_this_frame / TICK_RATE` and threads it through
+  `bacteria_update` into `bacteria_enter_update`. Only the entry path moved; hold,
+  dive, and animate stay on `delta_time`. The return path also stays on real time
+  deliberately: `.Returning` is only entered from the dive path, which already
+  requires `formation_complete`, so it cannot affect the first completion.
+- **Dead writes.** `state_start_time`, its eight `sdl.GetTicks()` writes, and the
+  `= 0` reset in `bacteria_spawn` were all removed. No reader existed.
+- **Verification method.** Frame time was replaced by a synthetic pattern chosen
+  by an environment variable, with a 3000-tick cap: `plain` = `1/60`,
+  `sub` = `[1/60, 0, 1/120, 0]`, `multi` = 1–3 ticks per frame plus a 20-tick
+  stall every 240 frames. Each run used `--seed 1 --level 2 --debug`. A temporary
+  forced resolution 180 ticks after formation made the level transition reachable
+  without player input.
+- **Results.** Spawn gaps were exactly 18 ticks in all three runs. Formation tick
+  minus that wave's first spawn tick was identical across the three runs for every
+  wave except one — level 4 wave 1 read 121 in `plain`/`sub` and 122 in `multi`.
+  The other offsets were 220, 272, 310, and 214. Level 2's transition ticks
+  matched exactly; level 3's start moved +2 and end +4 under `multi`.
+- **What the +1 is.** Entry progress accumulates in `f32` and float addition is
+  not associative, so a different per-frame grouping can cross `t >= 1.0` one
+  tick apart. It is the only unexplained variance found. If exactness is ever
+  needed, derive entry progress from an integer tick count instead of summing
+  per-frame steps.
+- **Generated fields unchanged.** A dump of 1122 generated-field lines (levels
+  1–26, seed 7: wave counts, enemy counts, region counts, entry points, formation
+  positions, thresholds, converted delays) was byte-identical between `HEAD`
+  (steps 1–3) and the working tree (steps 4–7), md5 `bf51247f…`. Two runs of the
+  same binary also matched. The 1.6 baseline log itself no longer exists — it was
+  in `/tmp` and has been rotated — so this compares against `HEAD` instead of the
+  original 1.6 capture. Steps 4–7 touched no RNG draw site.
+- **Residual: dive scheduling is still motion-coupled.** `dive_delay` is never
+  assigned in `level_to_params`, so `dive_delay_ticks` is 0 and the first dive
+  lands on the formation tick. Later dives moved by up to 15 ticks between runs
+  because `max_simult_divers` is satisfied by a diver whose lifetime is
+  motion-driven. Selection is tick-gated; the "is a diver still out" input is not.
+  Dive behaviour belongs to Phase 6, and the unset `dive_delay` is its own gap for
+  Phase 3A or 6.
+- **Gate not yet closed.** `odin check src` was clean when the Phase 2 work
+  landed, but `src/cli.odin` is mid-edit for Phase 3 (the `vsync` rename) and does
+  not compile, and `odin check src -vet` still reports the five Phase 1 findings
+  (`debug.odin` unused `ttf`, two unused locals in `procedural.odin`, two unused
+  `bacteria_def` locals in `enemy.odin`).
 
 ## Phase 2 progress (2026-11-24)
 
@@ -584,9 +643,11 @@ wave guard uses `<` and `wave_dive_update` is guarded, and the overlay reads
 
 ## Current task
 
-Phase 2 (Determinism) is in progress. Steps 1–3 of
-`docs/plans/2-determinism.md` are implemented and `odin check src` is clean;
-step 4 (integer timer comparisons) is next. Phase 1's 1.7 and 1.8 are still
+Phase 2 (Determinism) is implemented: steps 1–7 landed and the decision checks
+were run. The plan is archived at
+`docs/plans/archive/2-determinism.md`. Three of the four Phase 2 roadmap items
+are ticked; the vet review is not, and the compile gate needs re-running once the
+in-progress `src/cli.odin` Phase 3 edit lands. Phase 1's 1.7 and 1.8 are still
 open, so this remains a deliberate phase-order deviation. The 3A planning output
 stands: `DECISIONS.md` carries "Wave pressure", "Wave handoff", and "Formation
 position and species", and `ROADMAP.org` has the phase with five steps. The 3A.1
@@ -594,13 +655,15 @@ step plan is written but not started.
 
 ## Next step
 
-Continue Phase 2 at step 4: make the spawn and dive gates integer tick
-comparisons, then step 5 (remove the dive gate), step 6 (tick-driven
-`formation_complete`), and step 7 (dead `state_start_time` writes). Run the
-jitter and same-seed checks before the phase gate, where `odin check src -vet`
-must also be clean. After Phase 2, close Phase 1 (1.7 unit tests and 1.8 vet
-review) if the deviation is to be reconciled, then Phases 3, 3A, 3B, 4, 5, and
-5B. The 1.7
+Close the Phase 2 gate: finish the `vsync` rename so `odin check src` is clean
+again, then run `odin check src -vet` and resolve the five findings (unused `ttf`
+import in `debug.odin`, two unused locals in `procedural.odin`, two unused
+`bacteria_def` locals in `enemy.odin`). Two open findings from the Phase 2
+verification are recorded but not scheduled: `dive_delay` is never assigned in
+`level_to_params`, so `dive_delay_ticks` is 0, and dive scheduling remains
+motion-coupled through `max_simult_divers` — Phase 6 owns dive behaviour. After
+Phase 2, close Phase 1 (1.7 unit tests and 1.8 vet review) if the deviation is to
+be reconciled, then Phases 3, 3A, 3B, 4, 5, and 5B. The 1.7
 test seam is still undecided: drive `level_init` end to end, or extract the
 budget split and jitter into a pure helper first. The phase-kill check and the
 full-pool spawn-failure path remain outstanding. If you want to feel the change

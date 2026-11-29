@@ -394,23 +394,20 @@ wave_dive_update :: proc(wave: ^Wave, bacteria: ^Bacteria, ticks_this_frame: int
 	wave.dive_timer += ticks_this_frame
 	if wave.dive_delay_ticks > wave.dive_timer do return
 
-
-	if u64(sdl.GetTicks()) >= wave.formation_complete_tick {
-		divers_count := 0
-		for i in 0 ..< MAX_ENEMIES {
-			if !bacteria.hot[i].active do continue
-			if bacteria.cold[i].wave_index != wave.index do continue
-			if bacteria.cold[i].bacteria_state == .Diving {
-				divers_count += 1
-			}
+	divers_count := 0
+	for i in 0 ..< MAX_ENEMIES {
+		if !bacteria.hot[i].active do continue
+		if bacteria.cold[i].wave_index != wave.index do continue
+		if bacteria.cold[i].bacteria_state == .Diving {
+			divers_count += 1
 		}
-		if divers_count >= wave.max_simult_divers {
-			return
-		}
-		idx := select_diver(wave, bacteria)
-		if idx != -1 {
-			bacteria.cold[idx].bacteria_state = .Diving
-		}
+	}
+	if divers_count >= wave.max_simult_divers {
+		return
+	}
+	idx := select_diver(wave, bacteria)
+	if idx != -1 {
+		bacteria.cold[idx].bacteria_state = .Diving
 	}
 }
 

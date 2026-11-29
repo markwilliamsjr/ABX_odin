@@ -128,7 +128,6 @@ BacteriaCold :: struct {
 	entry_path_length:                                 f32,
 	current_segment, buff_count:                       int,
 	pause_timer:                                       f32,
-	state_start_time:                                  u64,
 	t, speed, speed_scalar:                            f32,
 	dive_initialized, return_initialized, should_flee: bool,
 	formation_point, return_start_points:              sdl.FPoint,
@@ -262,7 +261,6 @@ bacteria_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, spawn_params: ^Bac
 
 	cold.speed_scalar = spawn_params.speed_scalar
 	cold.speed = f32(bacteria_def.base_speed) * cold.speed_scalar
-	cold.state_start_time = 0
 	cold.bacteria_state = .Entering
 	cold.t = 0.0
 	cold.entry_path = spawn_params.path_data
@@ -382,17 +380,16 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 
 // ---- Update ----
 
-bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time: f32) {
+bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step: f32) {
 	bacteria_def := get_bacteria_def(hot.species)
 
 	switch hot.species {
 	case .Strep:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
+		cold.t += (cold.speed * tick_step) / cold.entry_path_length
 
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -404,12 +401,11 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time
 		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
 
 	case .Staph:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
+		cold.t += (cold.speed * tick_step) / cold.entry_path_length
 
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -421,12 +417,11 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time
 		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
 
 	case .Ecoli:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
+		cold.t += (cold.speed * tick_step) / cold.entry_path_length
 
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -437,12 +432,11 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time
 
 		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
 	case .Pseudomonas:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
+		cold.t += (cold.speed * tick_step) / cold.entry_path_length
 
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -600,7 +594,6 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -615,7 +608,6 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -630,7 +622,6 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -645,7 +636,6 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 		if cold.t >= 1.0 {
 			cold.bacteria_state = .Holding
 			cold.t = 1.0
-			cold.state_start_time = u64(sdl.GetTicks())
 			hot.x = cold.formation_point.x
 			hot.y = cold.formation_point.y
 		}
@@ -657,7 +647,7 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 	}
 }
 
-bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, player_x: f32) {
+bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, player_x: f32) {
 	for i in 0 ..< MAX_ENEMIES {
 		hot := &bacteria.hot[i]
 		cold := &bacteria.cold[i]
@@ -669,7 +659,7 @@ bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, player_x: f32) {
 
 		switch cold.bacteria_state {
 		case .Entering:
-			bacteria_enter_update(hot, cold, delta_time)
+			bacteria_enter_update(hot, cold, tick_step)
 		case .Holding:
 			bacteria_hold_update(hot, cold, delta_time)
 		case .Diving:

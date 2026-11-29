@@ -228,10 +228,10 @@ Make decisions tick-driven and keep wall-clock time for motion only.
       tick counter for decisions.
 - [X] Convert ~formation_complete_time~ from ~sdl.GetTicks()~ to a tick count
       (now ~formation_complete_tick~).
-- [ ] Fix the always-true dive gate.
-- [ ] Make ~formation_complete~ tick-driven rather than derived from continuous
+- [X] Fix the always-true dive gate.
+- [X] Make ~formation_complete~ tick-driven rather than derived from continuous
       motion.
-- [ ] Audit for further wall-clock reads feeding decisions.
+- [X] Audit for further wall-clock reads feeding decisions.
 
 - [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.

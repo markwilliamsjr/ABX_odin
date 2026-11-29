@@ -14,7 +14,7 @@ import ttf "vendor:sdl2/ttf"
 SDL_FLAGS :: sdl.INIT_EVERYTHING
 WINDOW_TITLE :: "ABX!"
 WINDOW_FLAGS :: sdl.WINDOW_SHOWN
-RENDERER_FLAGS :: sdl.RENDERER_ACCELERATED | sdl.RENDERER_PRESENTVSYNC
+BASE_RENDERER_FLAGS :: sdl.RENDERER_ACCELERATED
 
 SCREEN_WIDTH :: 640
 SCREEN_HEIGHT :: 360
@@ -65,6 +65,12 @@ Assets :: struct {
 	debug_font: ^ttf.Font,
 }
 
+FramePacer :: struct {
+	base_ms:  u64,
+	frames:   u64,
+	last_fps: int,
+}
+
 GameState :: enum {
 	Menu,
 	Playing,
@@ -96,7 +102,9 @@ initialize_sdl :: proc(g: ^Game) -> bool {
 		return false
 	}
 	sdl.SetHint(sdl.HINT_RENDER_SCALE_QUALITY, "0")
-	g.renderer = sdl.CreateRenderer(g.window, -1, RENDERER_FLAGS)
+	flags := BASE_RENDERER_FLAGS
+	if g.config.vsync do flags |= sdl.RENDERER_PRESENTVSYNC
+	g.renderer = sdl.CreateRenderer(g.window, -1, flags)
 	sdl.RenderSetLogicalSize(g.renderer, SCREEN_WIDTH, SCREEN_HEIGHT)
 	if g.renderer == nil {
 		// fmt.eprintfln("Error creating renderer: %s", sdl.GetError())
@@ -173,11 +181,12 @@ world_update :: proc(
 	switch game.world.state {
 	case .Menu:
 	case .Playing:
+		tick_step := f32(ticks_this_frame) / f32(TICK_RATE)
 		level := &game.world.level
 		player_update(&game.world.player, keystate, delta_time)
 		player_fire_bullet(&game.world.player, &game.world.bullets, keystate)
 		bullet_update(&game.world.bullets, delta_time)
-		bacteria_update(&level.bacteria, delta_time, game.world.player.x)
+		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x)
 		collision_update(&game.world.bullets, level)
 		if level.wave_index < level.wave_count {
 			wave_update(
@@ -302,7 +311,28 @@ collision_update :: proc(bullet: ^Bullets, level: ^Level) {
 }
 
 // ---- Helper ----
+fps_limit :: proc(p: ^FramePacer, fps: int, vsync: bool) {
+	if vsync || fps <= 0 {
+		p.last_fps = 0
+		return
+	}
+	if fps != p.last_fps {
+		p.base_ms = u64(sdl.GetTicks())
+		p.frames = 0
+		p.last_fps = fps
+	}
+	p.frames += 1
+	deadline := p.base_ms + (p.frames * 1000) / u64(fps)
 
+	now := u64(sdl.GetTicks())
+	if now < deadline {
+		wait := deadline - now
+		if wait >= 1 do sdl.Delay(u32(wait))
+	} else {
+		p.base_ms = now
+		p.frames = 0
+	}
+}
 image_texture_load :: proc(renderer: ^sdl.Renderer, path: string) -> ^sdl.Texture {
 	if path == "" {
 		// fmt.eprintfln("Texture load called NULL path\n")
@@ -638,6 +668,7 @@ main :: proc() {
 
 	tick_remainder: f32 = 0.0
 	total_tick := u64(0)
+	pacer: FramePacer
 
 	// GAME LOOP
 
@@ -668,5 +699,6 @@ main :: proc() {
 		render_state(&game, game.renderer)
 		debug_render(&game.debug, &game.assets, &game.world, game.renderer)
 		sdl.RenderPresent(game.renderer)
+		fps_limit(&pacer, game.config.fps, game.config.vsync)
 	}
 }

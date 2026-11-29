@@ -10,17 +10,18 @@ CLI_State :: enum {
 }
 
 Config :: struct {
-	debug, no_vsync, has_seed: bool,
-	level:                     int,
-	seed:                      u64,
+	debug, vsync, has_seed: bool,
+	level, fps:             int,
+	seed:                   u64,
 }
 
 config_default :: proc(config: ^Config) {
 	config.debug = false
-	config.no_vsync = false
+	config.vsync = true
 	config.level = 1
 	config.has_seed = false
 	config.seed = 1
+	config.fps = 60
 }
 
 parse_args :: proc(config: ^Config, args: []string) -> CLI_State {
@@ -67,9 +68,32 @@ parse_args :: proc(config: ^Config, args: []string) -> CLI_State {
 			}
 			config.level = level
 			index += 2
-		} else if args[index] == "--no-vsync" {
-			config.no_vsync = true
-			index += 1
+		} else if args[index] == "--vsync" {
+			if (index + 1) >= len(args) {
+				return .ERROR
+			}
+			result, ok := strconv.parse_bool(args[index + 1])
+			if !ok {
+				fmt.eprintfln("Invalid value %q for bool. Must be true or false", args[index + 1])
+				return .ERROR
+			}
+			config.vsync = result
+			index += 2
+		} else if args[index] == "--fps" {
+			if (index + 1) >= len(args) {
+				return .ERROR
+			}
+			fps, ok := strconv.parse_int(args[index + 1])
+			if !ok {
+				fmt.eprintfln("Invalid value %q for fps. Must be a number and greater that 0")
+				return .ERROR
+			}
+			if fps < 0 {
+				fmt.eprintfln("Number %q must be 0 or greater", args[index + 1])
+				return .ERROR
+			}
+			config.fps = fps
+			index += 2
 		} else if args[index] == "-h" || args[index] == "--help" {
 			return .HELP
 		} else {
@@ -87,9 +111,10 @@ help_useage :: proc() {
 	fmt.println("Optional Usage: odin run src -- [args]")
 	fmt.println("")
 	fmt.println("  --debug         Shows the debug overlay on start")
-	fmt.println("  --no-vsync      Start with vsync disabled - simulation runs faster")
+	fmt.println("  --vsync <bool>  Set vsync on or off to start <bool> - default <true>")
 	fmt.println("  --seed <n>      Use a fixed seed, instead of a random one")
 	fmt.println("  --level <n>     Start at level <n> - default <1>")
+	fmt.println("  --fps <n>       Set fps to <n> - default <60> - <0> uncapped fps")
 	fmt.println("  -h, --help      Show help menu")
 	fmt.println("")
 	fmt.println("The active seed is printed at startup. Reproduce a run by")

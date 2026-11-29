@@ -1023,23 +1023,31 @@ deterministic enemy waves"* — waves, not runs.
 
 ### Consequences
 
-- **Progress.** The clock split has landed: the main loop is the only wall-clock
-  reader, and it emits a 60 Hz tick count (`TICK_RATE`, clamped to
-  `MAX_TICKS_PER_FRAME` with the excess dropped). Wave spawn and dive timers, the
-  level transition, `flee_start_tick`, and `formation_complete_tick` all read that
-  clock; `delta_time` now feeds motion only. Of the three original violations,
-  two remain:
-  - The dive gate still compares `sdl.GetTicks()` against
-    `formation_complete_tick` — a mixed-unit leftover that remains always true.
-    It is scheduled for removal, not conversion.
-  - `formation_complete` is still derived from continuous entry motion and must
-    become tick-driven.
-  See `docs/plans/2-determinism.md` for the step split.
-- **`formation_complete` is the one real threat to this rule.** It is a decision
-  derived from continuous motion: whether every bacterium has finished its entry
-  path depends on accumulated time, so it could land on different ticks across
-  runs and diverge everything downstream. It must become tick-driven. The rule's
-  third clause exists specifically to forbid this coupling.
+- **Progress.** The clock split has landed and no decision path reads wall-clock
+  time. The main loop is the only wall-clock reader; it emits a 60 Hz tick count
+  (`TICK_RATE`, clamped to `MAX_TICKS_PER_FRAME = 5` with the excess dropped).
+  Wave spawn and dive timers, the level transition, `flee_start_tick`, and
+  `formation_complete_tick` all read that clock; `delta_time` feeds motion only.
+  The always-true dive gate was deleted rather than converted, because
+  `wave_dive_update`'s `!formation_complete` early return already gates diving.
+  `formation_complete` became tick-driven by advancing entry motion with
+  `ticks_this_frame / TICK_RATE`. The dead `state_start_time` field and its eight
+  wall-clock writes were removed. See `docs/plans/archive/2-determinism.md`.
+- **`formation_complete` was the one real threat to this rule.** It was a
+  decision derived from continuous motion: whether every bacterium had finished
+  its entry path depended on accumulated time, so it could land on different
+  ticks across runs and diverge everything downstream. Entry motion now advances
+  by the tick-derived step, so `.Holding` is reached on a deterministic tick
+  while staying coupled to visible motion. The rule's third clause exists
+  specifically to forbid the old coupling.
+- **Decisions are evaluated once per frame, not once per tick.** A frame that
+  carries several ticks can therefore shift a decision by up to
+  `MAX_TICKS_PER_FRAME - 1` ticks, and the shift accumulates across level
+  boundaries. This is a consequence of clamping and of keeping one spawn or one
+  diver selection per frame; it is bounded and it does not make a decision
+  wall-clock-dependent. Measured drift for a 20-tick stall: level transition
+  start +2 and end +4 ticks. Motion still moves by real elapsed time in the same
+  frames, which is why the two domains can drift apart by design.
 - **Two alternatives were rejected.** Fixed timestep throughout the main loop is
   the textbook answer but changes game feel, which is not worth paying for yet.
   Making the decision unconditioned on motion (a seeded fixed delay) is cheapest

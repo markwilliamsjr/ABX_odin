@@ -1,10 +1,10 @@
 # Roadmap 2 — Determinism
 
-Status: active — steps 1–3 landed (`odin check src` clean); step 4 next
+Status: done
 Roadmap: ROADMAP.org 2
 Decisions: DECISIONS.md "Determinism", "State machine", "Vet review cadence"
 Session: SESSION.md
-Docs updated: 2026-11-24
+Docs updated: 2026-11-29
 
 Steps only, no code.
 
@@ -242,6 +242,49 @@ byte-comparable.
   current seconds here; their feel is retuned in Phase 3A after frame pacing
   lands.
 
+Landed as `TICK_RATE = 60` and `MAX_TICKS_PER_FRAME = 5`, unchanged by this phase.
+
 ## Outcome
 
-Added when the step closes.
+Landed with these deviations and findings:
+
+- **Step 7 removed more than the writes.** `state_start_time` had no reader at
+  all, so the field and the `= 0` reset in `bacteria_spawn` were removed along
+  with the eight wall-clock writes. The plan named only the writes.
+- **The return path stayed on real time.** `bacteria_return_update` still
+  advances `cold.t` with `delta_time`. `.Returning` is only entered from the dive
+  path, which requires `formation_complete`, and a bacterium held in the roster
+  respawns as `.Entering`, so the return path cannot affect a wave's first
+  completion. Step 6's "touch only the entry path" therefore held.
+- **Verification used a copy, not in-tree temp edits.** An instrumented copy of
+  `src/` under `/tmp` replaced frame time with a synthetic pattern (fixed 1/60,
+  sub-tick grouping, and multi-tick grouping with a 20-tick stall) and forced
+  resolution 180 ticks after formation so transitions were reachable without
+  input. The working tree was never modified, so there were no edits to revert
+  and no source hashes to restore.
+- **Spawn cadence and formation are tick-driven.** Spawn gaps were exactly 18
+  ticks in all three runs, and formation offset from the wave's first spawn was
+  identical across runs except for a single +1 (121 → 122) under multi-tick
+  frames, attributable to `f32` accumulation grouping. Entry progress derives
+  from an integer tick count if that ever needs to be exact.
+- **Multi-tick frames shift decisions within a bounded window.** Level 3's
+  transition started 2 ticks later and ended 4 ticks later; the shift comes from
+  clamp-and-drop plus once-per-frame evaluation and accumulates across level
+  boundaries. Recorded in DECISIONS "Determinism".
+- **Dive scheduling is still motion-coupled.** `dive_delay` is never assigned in
+  `level_to_params`, so `dive_delay_ticks` is 0 and the first dive shares the
+  formation tick; later dives moved up to 15 ticks between runs because
+  `max_simult_divers` depends on a motion-driven diver lifetime. Phase 6 owns
+  dive behaviour, and the unset `dive_delay` is an open gap.
+- **Generated fields unchanged.** A dump of 1122 generated-field lines (levels
+  1–26, seed 7: wave and enemy counts, region counts, entry points, formation
+  positions, thresholds, converted delays) was byte-identical between `HEAD`
+  (steps 1–3) and the working tree (steps 4–7), md5 `bf51247f…`, and two runs of
+  the same binary matched. The original 1.6 baseline log no longer exists — it
+  lived in `/tmp` and has been rotated — so this compares against `HEAD` rather
+  than the 1.6 capture. Steps 4–7 touched no RNG draw site.
+- **Gate not fully closed.** The three functional Phase 2 boxes are ticked.
+  `odin check src -vet` still reports the five Phase 1 findings, and
+  `src/cli.odin` was mid-edit for Phase 3 when this plan closed, so the compile
+  gate must be re-run once that edit lands.
+
