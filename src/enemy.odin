@@ -381,7 +381,7 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 // ---- Update ----
 
 bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step: f32) {
-	bacteria_def := get_bacteria_def(hot.species)
+	// bacteria_def := get_bacteria_def(hot.species)
 
 	switch hot.species {
 	case .Strep:
@@ -450,7 +450,7 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step:
 }
 
 bacteria_hold_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time: f32) {
-	bacteria_def := get_bacteria_def(hot.species)
+	// bacteria_def := get_bacteria_def(hot.species)
 
 	switch hot.species {
 	case .Strep:

@@ -2,6 +2,7 @@
 
 ## Date
 
+2026-11-29 (Phase 3 frame pacing implemented and verified)
 2026-11-29 (Phase 2 steps 4–7 implemented; determinism jitter check run)
 2026-11-28 (health restore policy and regenerative shield node decided)
 2026-11-26 (docs/tmp folded into the roadmap; Phase 3B scrolling background
@@ -135,6 +136,51 @@ deterministic decision checks were run. The instrumented build was a copy of
   not compile, and `odin check src -vet` still reports the five Phase 1 findings
   (`debug.odin` unused `ttf`, two unused locals in `procedural.odin`, two unused
   `bacteria_def` locals in `enemy.odin`).
+
+## Phase 3 — Frame pacing (2026-11-29)
+
+The six functional Phase 3 items landed. The phase vet review is still open.
+
+- **CLI.** `Config` holds `vsync: bool` (default `true`) and `fps: int` (default
+  `60`). `--vsync <true|false>` uses `strconv.parse_bool`; `--fps <n>` parses an
+  int, accepts `0` as unlimited, rejects negatives, and returns `.ERROR` on a
+  parse failure. `--no-vsync` is gone and `--help` lists both flags.
+- **Renderer.** `BASE_RENDERER_FLAGS` is accelerated only;
+  `initialize_sdl` ORs in `RENDERER_PRESENTVSYNC` when `config.vsync` is true.
+  Two earlier attempts were caught before verification: one built a typed
+  `renderer_flags` but still passed the old const to `CreateRenderer`, the other
+  put the pacer state in function locals and forgot the `return` on the inert
+  path.
+- **Limiter.** `FramePacer` (`base_ms`, `frames`, `last_fps`) lives in `main`
+  beside the tick accumulator and is passed by pointer to `fps_limit`, which runs
+  after `RenderPresent`. It is inert while vsync is on or `fps <= 0`, reseeds on
+  an fps change, sleeps only whole milliseconds with `sdl.Delay`, and drops the
+  debt on overrun. The deadline is `base_ms + (frames * 1000) / fps`: `1000 / fps`
+  truncates 60 fps to 16 ms and runs about 4% fast.
+- **Verification.** Frame-count instrumentation was added to a copy of `src/`
+  under `/tmp`; the working tree was not modified.
+
+  | Run | Expected | Measured |
+  |---|---|---|
+  | `--vsync true` | monitor rate | 9.95 ms/frame (~100 Hz display) |
+  | `--vsync true --fps 30` | unchanged | 9.97 ms/frame |
+  | `--vsync false --fps 60` | 16.667 ms | 16.6672 ms; 3600 frames in 60002 ms |
+  | `--vsync false --fps 30` | 33.333 ms | 33.34 ms |
+  | `--vsync false --fps 144` | 6.944 ms | 6.9467 ms |
+  | `--vsync false --fps 240` | 4.167 ms | 4.17 ms |
+  | `--vsync false --fps 0` | unbounded | 0.1266 ms/frame, no crash |
+
+  The 60-second run is the drift check: 3600 frames in 60002 ms. The broken
+  earlier helper produced 33.5 ms/frame with vsync on at `--fps 30`, 6.2 ms at
+  `--fps 144`, and a core dump at `--fps 0`; all three disappeared.
+- **Open findings.** `--fps` below 12 still paces the loop but drops ticks
+  through `MAX_TICKS_PER_FRAME = 5`, so decisions fall behind wall time; the CLI
+  accepts those values today. The vendored SDL2 bindings do not declare
+  `RenderSetVSync`, which Phase 5 needs for its runtime toggle; SDL 2.30.0 on this
+  machine does export it.
+- **Gate.** Six Phase 3 roadmap boxes are ticked; the vet review is not. Five
+  Phase 1 findings remain (`debug.odin` unused `ttf`, two unused locals in
+  `procedural.odin`, two unused `bacteria_def` locals in `enemy.odin`).
 
 ## Phase 2 progress (2026-11-24)
 
@@ -643,27 +689,27 @@ wave guard uses `<` and `wave_dive_update` is guarded, and the overlay reads
 
 ## Current task
 
-Phase 2 (Determinism) is implemented: steps 1–7 landed and the decision checks
-were run. The plan is archived at
-`docs/plans/archive/2-determinism.md`. Three of the four Phase 2 roadmap items
-are ticked; the vet review is not, and the compile gate needs re-running once the
-in-progress `src/cli.odin` Phase 3 edit lands. Phase 1's 1.7 and 1.8 are still
-open, so this remains a deliberate phase-order deviation. The 3A planning output
-stands: `DECISIONS.md` carries "Wave pressure", "Wave handoff", and "Formation
-position and species", and `ROADMAP.org` has the phase with five steps. The 3A.1
-step plan is written but not started.
+Phases 2 and 3 are implemented and their verification runs are recorded. The
+Phase 2 plan is archived at `docs/plans/archive/2-determinism.md`; all six
+functional Phase 3 roadmap items are ticked. `odin check src` is clean. The vet
+review is open for both phases and still shows the five Phase 1 findings. Phase
+1's 1.7 and 1.8 are also open, so the phase order remains a deliberate deviation.
+The 3A planning output stands: `DECISIONS.md` carries "Wave pressure", "Wave
+handoff", and "Formation position and species", and `ROADMAP.org` has the phase
+with five steps. The 3A.1 step plan is written but not started.
 
 ## Next step
 
-Close the Phase 2 gate: finish the `vsync` rename so `odin check src` is clean
-again, then run `odin check src -vet` and resolve the five findings (unused `ttf`
-import in `debug.odin`, two unused locals in `procedural.odin`, two unused
-`bacteria_def` locals in `enemy.odin`). Two open findings from the Phase 2
-verification are recorded but not scheduled: `dive_delay` is never assigned in
-`level_to_params`, so `dive_delay_ticks` is 0, and dive scheduling remains
-motion-coupled through `max_simult_divers` — Phase 6 owns dive behaviour. After
-Phase 2, close Phase 1 (1.7 unit tests and 1.8 vet review) if the deviation is to
-be reconciled, then Phases 3, 3A, 3B, 4, 5, and 5B. The 1.7
+Run `odin check src -vet` and resolve the five findings (unused `ttf` import in
+`debug.odin`, two unused locals in `procedural.odin`, two unused `bacteria_def`
+locals in `enemy.odin`) before closing Phases 2 and 3. Then decide the `--fps`
+floor: values below 12 are accepted but drop ticks under the Phase 2 clamp.
+Several findings are recorded but not scheduled: `dive_delay` is never assigned
+in `level_to_params`, so `dive_delay_ticks` is 0; dive scheduling remains
+motion-coupled through `max_simult_divers` (Phase 6 owns dive behaviour); and
+`RenderSetVSync` needs a local declaration when Phase 5 lands. After that, close
+Phase 1 (1.7 unit tests and 1.8 vet review) if the deviation is to be reconciled,
+then Phases 3A, 3B, 4, 5, and 5B. The 1.7
 test seam is still undecided: drive `level_init` end to end, or extract the
 budget split and jitter into a pure helper first. The phase-kill check and the
 full-pool spawn-failure path remain outstanding. If you want to feel the change
@@ -688,16 +734,16 @@ counts) and revert them, as in 1.6.
 - Weapon damage is a flat `3` for Neutral, PCN, and PMX; differentiation is
   Phase 7 work.
 - No weapon switching control exists; `current_ammo` is set once in `player_init`.
-- Remaining `odin check src -vet` errors are deferred to roadmap gate 1.8 at
-  the end of Phase 1: `ttf` in `debug.odin`, two unused `bacteria_def` locals in
-  `enemy.odin`, and `divers_count`/`potental_divers` in `procedural.odin`.
+- Remaining `odin check src -vet` errors are deferred to the open vet reviews at
+  the end of Phases 1–3: `ttf` in `debug.odin`, two unused `bacteria_def` locals
+  in `enemy.odin`, and `divers_count`/`potental_divers` in `procedural.odin`.
 - `BuffCategory`'s zero value is `Hardy`, so unused buff slots past `buff_count`
   read as Hardy. Any consumer must loop to `buff_count`.
 - Frenzied affects only Strep entry and dive motion; Staph, E. coli, and
   Pseudomonas dive speeds are hardcoded placeholders (Phase 6).
-- Non-Strep entry/hold/dive/return behavior is duplicated placeholder code; each
-  copy repeats the wall-clock `state_start_time` read, widening the Phase 2
-  determinism fix.
+- Non-Strep entry/hold/dive/return behavior is duplicated placeholder code. The
+  entry copies now take the tick-derived step; Phase 6 replaces them with composed
+  behaviors.
 - The full-pool spawn-failure path in `wave_update` (no pop, no counter advance)
   is structurally correct but untested at runtime; it needs a temporary edit
   that fills all `MAX_ENEMIES` slots before a spawn tick.
@@ -711,11 +757,12 @@ counts) and revert them, as in 1.6.
 - The transition dims and returns to full brightness at the swap; there is no
   fade-in on the new level. A true crossfade would need a second accumulator in
   `.Playing`.
-- `--no-vsync` is parsed but never read; the renderer always enables vsync.
-- One decision still reads wall-clock time in mixed units: the always-true dive
-  gate compares `sdl.GetTicks()` to `formation_complete_tick`. `formation_complete`
-  is still derived from continuous entry motion. Phase 2 steps 4–7 own both;
-  `flee_start_tick` is now tick-domain and log-only.
+- `--fps` values below 12 are accepted but fall below the Phase 2 tick clamp's
+  fidelity floor (`MAX_TICKS_PER_FRAME = 5`), so decisions lag wall time. Enforce
+  a minimum or document the floor.
+- `dive_delay` is never assigned in `level_to_params`, so `dive_delay_ticks` is 0
+  and the first dive shares the formation tick. Dive scheduling is also coupled
+  to motion through `max_simult_divers`; Phase 6 owns dive behaviour.
 - `wave_init` writes `region_enemy_count[i] = result.placed` for every region,
   i.e. the full total into each. Correct while `compute_formation_bounds`
   returns 1; wrong when it returns more.

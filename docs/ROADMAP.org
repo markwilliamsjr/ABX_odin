@@ -240,15 +240,16 @@ Make decisions tick-driven and keep wall-clock time for motion only.
 
 Vsync is the normal pacer; the limiter exists only for the no-vsync path.
 
-- [ ] Replace ~--no-vsync~ with ~--vsync <true|false>~; ~Config.vsync~ defaults
+- [X] Replace ~--no-vsync~ with ~--vsync <true|false>~; ~Config.vsync~ defaults
       to ~true~.
-- [ ] Add ~--fps <n>~, default ~60~, ~0~ = unlimited; reject negatives.
-- [ ] Apply ~PRESENTVSYNC~ conditionally in ~initialize_sdl~.
-- [ ] Add a deadline-accumulator limiter after ~RenderPresent~, reading
+- [X] Add ~--fps <n>~, default ~60~, ~0~ = unlimited; reject negatives.
+- [X] Apply ~PRESENTVSYNC~ conditionally in ~initialize_sdl~.
+- [X] Add a deadline-accumulator limiter after ~RenderPresent~, reading
       ~config.fps~ live.
-- [ ] Correct the help text.
-- [ ] Verify: ~--vsync false~ at 60 fps, ~--fps 0~ unbounded, vsync on at monitor
-      rate, ~--fps 144 --vsync false~ at 144.
+- [X] Correct the help text.
+- [X] Verify: ~--vsync false~ at 60 fps, ~--fps 0~ unbounded, vsync on at monitor
+      rate, ~--fps 144 --vsync false~ at 144. Also checked ~--fps 240~; 3600
+      frames in 60002 ms at 60 fps. See [[file:SESSION.md][SESSION.md]].
 
 - [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
@@ -356,7 +357,9 @@ system exists. Source: ~docs/tmp/debug_ui.md~.
       values are the baseline; CLI flags override them for the current session
       only.
 - [ ] Write a menu change to the saved file immediately.
-- [ ] Toggle vsync at runtime via ~sdl.RenderSetVSync~. On failure, set vsync
+- [ ] Toggle vsync at runtime via ~sdl.RenderSetVSync~ — the vendored bindings
+      do not declare it yet, so add a local foreign declaration when this lands.
+      On failure, set vsync
       false for the session, fall back to the software limiter at the current
       FPS target, show a notice, and do not persist the failure.
 - [ ] Apply a new FPS target immediately and reset the deadline when it changes.

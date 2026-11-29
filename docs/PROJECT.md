@@ -111,8 +111,14 @@ Implemented:
 - **App shell.** Menu, playing, level-transition, and paused states; Esc pauses;
   `--debug` skips the menu. `Game_Over` exists but is unreachable until Phase 5B
   adds player health.
-- **CLI.** `--debug`, `--seed`, `--level`, `--no-vsync`, and `--help`.
-  `--no-vsync` is parsed but not read; the renderer always enables vsync.
+- **CLI.** `--debug`, `--seed`, `--level`, `--vsync <true|false>`, `--fps <n>`,
+  and `--help`. Vsync defaults to on and controls `PRESENTVSYNC` at renderer
+  creation; the FPS cap defaults to 60, accepts 0 as unlimited, and is ignored
+  while vsync is on.
+- **Clocks.** The main loop is the only wall-clock reader. It emits a fixed-rate
+  tick count for decisions and real elapsed time for motion. When vsync is off,
+  a deadline-accumulator pacer after `RenderPresent` sleeps only the remaining
+  whole milliseconds and drops the debt on overrun.
 - **Debug overlay.** FPS, game state, wave count, and the active wave's flee
   threshold, drawn directly with SDL.
 
@@ -130,7 +136,6 @@ Not yet implemented:
 - Regenerative shield node and its health-bar overlay (Phase 7).
 - Clay UI, settings, skill tree, bosses, and adaptive wave composition. The skill
   tree will replace the temporary timed transition hold.
-- A working no-vsync path and frame limiter.
 - Unit tests.
 - Cross-platform release packaging.
 

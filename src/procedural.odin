@@ -343,8 +343,8 @@ select_edges_first :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {
 }
 
 select_random_diver :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {
-	divers_count := 0
-	potental_divers: [dynamic]int
+	// divers_count := 0
+	//potental_divers: [dynamic]int
 	return select_first_found(wave, bacteria)
 	// TODO real selecting random logic
 }

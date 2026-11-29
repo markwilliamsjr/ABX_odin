@@ -3,7 +3,6 @@ package main
 import "core:fmt"
 import "core:strings"
 import sdl "vendor:sdl2"
-import ttf "vendor:sdl2/ttf"
 
 // ---- TYPES ----
 

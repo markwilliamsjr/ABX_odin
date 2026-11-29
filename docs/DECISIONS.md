@@ -1085,10 +1085,12 @@ When vsync is off, a software limiter paces the loop at `--fps`, default **60**.
 `--fps 0` disables the limiter, so a no-vsync run spins unbounded again. With
 vsync on, `--fps` has no effect.
 
-The limiter uses a deadline accumulator, not a fixed sleep: each frame advances
-`next_deadline` by `1000 / fps`, sleeps only for the whole milliseconds remaining,
-and resets the deadline to now when a frame overruns. It runs after
-`RenderPresent`.
+The limiter uses a deadline accumulator, not a fixed sleep: it holds an absolute
+deadline of `base_ms + (frames * 1000) / fps`, sleeps only for the whole
+milliseconds remaining, and resets the base to now when a frame overruns. It runs
+after `RenderPresent`. Multiplying before dividing keeps the long-run average
+exact; adding `1000 / fps` per frame truncates 60 fps to a 16 ms step and runs
+about 4% fast.
 
 ### Reason
 
@@ -1119,6 +1121,13 @@ deadline accounting keeps the average rate correct without catch-up bursts.
   an error, so a saved command line still works if vsync is flipped.
 - `--fps 0` restores the unbounded loop deliberately. It is a testing value, not
   a supported play mode.
+- The pacer's state (`FramePacer`) is loop-local and passed by pointer to the
+  helper. It reseeds when `config.fps` changes and whenever the limiter re-enters
+  after vsync or `--fps 0`, so Phase 5's runtime changes need no reset call from
+  the settings menu.
+- Below 12 fps the Phase 2 clamp (`MAX_TICKS_PER_FRAME = 5`) drops ticks, so a
+  slower `--fps` still paces the loop but decisions fall behind wall time. The CLI
+  accepts those values; enforcing or documenting the floor is still open.
 - The limiter is pacing, not determinism. It does not supply the fixed tick
   counter and does not make any decision reproducible. See "Determinism".
 - `delta_time` keeps its source and resolution. Capping removes most zero-length
