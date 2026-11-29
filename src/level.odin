@@ -35,20 +35,20 @@ ENTRY_POINTS := [ENTRY_POINT_COUNT]sdl.FPoint {
 // ---- Types ----
 
 Wave :: struct {
-	level, enemy_count, spawn_count, species_unlocked, max_simult_divers:     int,
-	threshold_permille:                                                       int,
-	spawn_delay_ticks, spawn_timer, dive_delay_ticks, dive_timer:             int,
-	speed_scalar:                                                             f32,
-	path:                                                                     PathType,
-	formation_complete, threshold_crossed, spawn_finished, flee_phase_active: bool,
-	flee_start_tick, formation_complete_tick, seed:                           u64,
-	control_points:                                                           [3]sdl.FPoint,
-	formation_positions:                                                      [MAX_REGIONS][MAX_ENEMIES]sdl.FPoint,
-	region_start:                                                             [MAX_REGIONS]sdl.FPoint,
-	region_enemy_count:                                                       [MAX_REGIONS]int,
-	spawn_region, spawn_index:                                                int,
-	diver_selection_rule:                                                     DiverSelectionRule,
-	destroyed_count, fled_count, index, region_count:                         int,
+	level, enemy_count, spawn_count, species_unlocked, max_simult_divers:                  int,
+	threshold_permille:                                                                    int,
+	spawn_delay_ticks, spawn_start_delay_ticks, spawn_timer, dive_delay_ticks, dive_timer: int,
+	speed_scalar:                                                                          f32,
+	path:                                                                                  PathType,
+	formation_complete, threshold_crossed, spawn_finished, flee_phase_active:              bool,
+	flee_start_tick, formation_complete_tick, seed:                                        u64,
+	control_points:                                                                        [3]sdl.FPoint,
+	formation_positions:                                                                   [MAX_REGIONS][MAX_ENEMIES]sdl.FPoint,
+	region_start:                                                                          [MAX_REGIONS]sdl.FPoint,
+	region_enemy_count:                                                                    [MAX_REGIONS]int,
+	spawn_region, spawn_index:                                                             int,
+	diver_selection_rule:                                                                  DiverSelectionRule,
+	destroyed_count, fled_count, index, region_count:                                      int,
 }
 
 Level :: struct {
@@ -138,6 +138,11 @@ wave_init :: proc(
 	wave.speed_scalar = wp.speed_scalar
 	wave.spawn_delay_ticks = int(f32(wp.spawn_delay) * f32(TICK_RATE) + 0.5)
 	wave.dive_delay_ticks = int(f32(wp.dive_delay) * f32(TICK_RATE) + 0.5)
+	if wave_index == 0 {
+		wave.spawn_start_delay_ticks = wave.spawn_delay_ticks
+	} else {
+		wave.spawn_start_delay_ticks = 1
+	}
 	wave.enemy_count = enemy_count
 	wave.max_simult_divers = wp.max_simult_divers
 	wave.diver_selection_rule = wp.diver_selection_rule
@@ -151,6 +156,10 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 	wave_rng_state := rand.create(derive_seed(level_seed, .Level, 0))
 	wave_rng := runtime.default_random_generator(&wave_rng_state)
 	level.wave_count = wave_count_picker(level.level_number, wave_rng)
+	level.wave_count = min(
+		level.wave_count,
+		max(1, level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE),
+	)
 	level.wave_index = 0
 	level.level_end = false
 	level.flee_prohibited = false
@@ -208,9 +217,12 @@ wave_update :: proc(
 ) {
 	if !wave.spawn_finished {
 		wave.spawn_timer += ticks_this_frame
-		if wave.spawn_delay_ticks > wave.spawn_timer do return
-
-		wave.spawn_timer -= wave.spawn_delay_ticks
+		delay := wave.spawn_delay_ticks
+		if wave.spawn_count == 0 {
+			delay = wave.spawn_start_delay_ticks
+		}
+		if delay > wave.spawn_timer do return
+		wave.spawn_timer -= delay
 
 		for wave.spawn_region < wave.region_count &&
 		    wave.spawn_index >= wave.region_enemy_count[wave.spawn_region] {

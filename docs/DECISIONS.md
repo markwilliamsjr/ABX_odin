@@ -73,10 +73,14 @@ splits it across the level's drawn waves:
 
 - `base = budget / wave_count`; the remainder `budget % wave_count` goes one each
   to the earliest waves, so the shares sum exactly to the budget.
-- Every share has a floor of **3**, and **the floor wins**: if
-  `wave_count * 3 > budget`, the level exceeds its budget.
+- Every share has a floor of `WAVE_ENEMY_FLOOR` (currently **5**), and **the
+  floor wins**: if `wave_count * WAVE_ENEMY_FLOOR > budget`, the level exceeds
+  its budget. The floor is a tuning constant, not a fixed value — it is adjusted
+  by feel (see "Wave pressure" and 3A.1's tuning notes). At 5 it keeps no wave
+  from dropping below the level-1 peak of five and prevents a ±1 jitter from
+  producing a sub-five cluster.
 - Each share then takes a seeded jitter (band defined under "Early-level
-  determinism"), clamped to `[3, MAX_ENEMIES]`.
+  determinism"), clamped to `[WAVE_ENEMY_FLOOR, MAX_ENEMIES]`.
 
 Naming follows the split: `WaveParams.total_enemies` becomes `enemy_budget`,
 `Wave.total_enemies` becomes `enemy_count`, and `wave_init` takes `enemy_count` as
@@ -100,17 +104,26 @@ seeded structural draw; quietly reducing it to fit the budget would make the lev
 disagree with its own seed. It was chosen over a soft floor because a one- or
 two-enemy wave makes the flee threshold nearly meaningless.
 
-Three is a provisional floor: high enough that a wave is more than a couple of
-kills, low enough that the budget stays roughly honest.
+`WAVE_ENEMY_FLOOR` is a provisional tuning constant: high enough that a wave is
+more than a couple of kills and that no wave drops below the level-1 peak of
+five, low enough that the budget stays roughly honest. It is adjusted by feel
+alongside `ASSUMED_MIN_ENEMIES_PER_WAVE` (currently also 5, used to cap the
+drawn wave count in 3A.1); the two may diverge if the wave-count cap and the
+per-share floor ever need different values. The earlier value of 3 is superseded.
 
 ### Consequences
 
-- Levels can exceed their budget. With the early wave-count ramp this happens at
-  levels 4, 6 and 7 only, by at most 3 bacteria. The budget is a difficulty target,
-  not an allocation invariant.
-- Per-wave size stays roughly 3–6 for the whole run; level length carries most of
-  the growth. This is the count analogue of the wave-count curve, and it changes
-  what the threshold table describes.
+- Levels no longer exceed their budget under the 3A.1 cap. The drawn wave count
+  is bounded by `enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE`, so
+  `wave_count * WAVE_ENEMY_FLOOR <= budget` whenever the two constants are equal
+  (both 5 today). The `max(share, WAVE_ENEMY_FLOOR)` floor-wins path stays in
+  code as a defensive guard and would only trigger if the floor and cap constants
+  were tuned apart. The budget is a difficulty target, not an allocation
+  invariant.
+- Per-wave size stays at or above `WAVE_ENEMY_FLOOR` (currently 5); level length
+  carries most of the growth. This is the count analogue of the wave-count curve,
+  and it changes what the threshold table describes. The older 3–6 range applied
+  when the floor was 3 and no 3A.1 cap existed.
 - The `MAX_ENEMIES` clamp becomes defensive. `3 + level*2` exceeds 50 from level
   24, but the budget is never indexed directly — only the split share is — so the
   overflow is removed structurally by the split. The clamp stays as the guard for

@@ -217,7 +217,7 @@ Plan: [[file:plans/archive/1.6-verify-the-slice.md][1.6 verification steps
 
 *** 1.8 Vet review
 
-- [ ] Run ~odin check src -vet~ and resolve every finding before closing Phase 1.
+- [x] Run ~odin check src -vet~ and resolve every finding before closing Phase 1.
       The phase is not verified while vet is dirty.
 
 ** Phase 2 — Determinism
@@ -233,7 +233,7 @@ Make decisions tick-driven and keep wall-clock time for motion only.
       motion.
 - [X] Audit for further wall-clock reads feeding decisions.
 
-- [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
+- [x] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
 
 ** Phase 3 — Frame pacing
@@ -251,10 +251,10 @@ Vsync is the normal pacer; the limiter exists only for the no-vsync path.
       rate, ~--fps 144 --vsync false~ at 144. Also checked ~--fps 240~; 3600
       frames in 60002 ms at 60 fps. See [[file:SESSION.md][SESSION.md]].
 
-- [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
+- [x] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
 
-** Phase 3A — Wave cadence and formations
+*** Phase 3A — Wave cadence and formations
 
 Inserted after Phase 3 (frame pacing) and before Phase 6 (enemy behavior) and
 Phase 7 (skill tree). Cadence is tuned against tick-driven decisions and the
@@ -278,7 +278,7 @@ cross-references in the other docs.
 - [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
 
-** Phase 3B — Scrolling layered background
+*** Phase 3B — Scrolling layered background
 
 Inserted after Phase 3A and before Phase 4. Two layers of 32×32 panels scroll
 downward at different speeds to imply forward motion. Each panel loops through

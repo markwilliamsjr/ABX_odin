@@ -27,8 +27,10 @@ MAX_TICKS_PER_FRAME :: 5
 WEAPON_COUNT :: 50
 MAX_BULLETS :: 50
 MAX_ENEMIES :: 50
-WAVE_ENEMY_FLOOR :: 3
+WAVE_ENEMY_FLOOR :: 5
+ASSUMED_MIN_ENEMIES_PER_WAVE :: 5
 MAX_WAVES :: 10
+WAVE_ACTIVE_AHEAD :: 1
 MAX_REGIONS :: 10
 
 LEVEL_TRANSITION_TICKS :: 5 * TICK_RATE // TEMP UNTIL SKILL TREE
@@ -189,24 +191,27 @@ world_update :: proc(
 		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x)
 		collision_update(&game.world.bullets, level)
 		if level.wave_index < level.wave_count {
-			wave_update(
-				&game.world.level.wave[level.wave_index],
-				&level.bacteria,
-				&game.world.return_roster,
-				ticks_this_frame,
-				total_tick,
-			)
-			wave_flee_update(
-				&game.world.level.wave[level.wave_index],
-				&level.bacteria,
-				&game.world.return_roster,
-				total_tick,
-			)
-			wave_dive_update(
-				&game.world.level.wave[level.wave_index],
-				&level.bacteria,
-				ticks_this_frame,
-			)
+			crossed_before: [MAX_WAVES]bool
+			for i in 0 ..< level.wave_count {
+				crossed_before[i] = level.wave[i].threshold_crossed
+			}
+			last_active := min(level.wave_index + WAVE_ACTIVE_AHEAD, level.wave_count - 1)
+			for i in level.wave_index ..= last_active {
+				if i > level.wave_index && !crossed_before[i - 1] {
+					continue
+				}
+				w := &level.wave[i]
+
+				wave_update(
+					w,
+					&level.bacteria,
+					&game.world.return_roster,
+					ticks_this_frame,
+					total_tick,
+				)
+				wave_flee_update(w, &level.bacteria, &game.world.return_roster, total_tick)
+				wave_dive_update(w, &level.bacteria, ticks_this_frame)
+			}
 			if wave_resolution_update(&game.world.level) {
 				return_roster_tick(&game.world.return_roster)
 			}

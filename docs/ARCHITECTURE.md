@@ -126,8 +126,11 @@ There is no other exit. In particular a wave does not end on a timer.
 
 A fleeing wave is headed for resolution when the threshold is crossed; its
 counters settle when the flee phase finishes. The wave does not advance until
-then. In 1.3 that phase is zero-length; the seam exists so an exit animation can
-be added later without letting the next wave overlap it.
+then. In 1.3 that phase is zero-length. 3A.1 allows the next wave to begin
+spawning while this wave is still resolving or fleeing, so the seam is now a
+one-way overlap: the next wave's first spawn must not wait for this phase. Phase
+6 adds duration and motion to the flee phase, but that duration must not become
+a gate on the next wave's spawn or it restores the handoff gap.
 
 ## Fleeing, resistance, and returning
 

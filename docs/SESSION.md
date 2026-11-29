@@ -687,6 +687,39 @@ Two issues recorded in earlier sessions are fixed in the current source: the
 wave guard uses `<` and `wave_dive_update` is guarded, and the overlay reads
 `wave[wave_index]` consistently and within bounds.
 
+## 3A.1 implementation (2026-11-29)
+
+Steps 1–3 of `docs/plans/3A.1-wave-cadence-and-difficulty.md` are implemented in
+`src/level.odin` and `src/game.odin`; `odin check src` and `odin check src -vet`
+are clean. Step 4 (verify) is pending.
+
+- **Step 1 — wave-count clamp.** `level_init` now caps the seeded draw with
+  `max(1, enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE)` (currently 5). The
+  seeded draw, floor, and block ranges are untouched; only the upper bound is
+  constrained. `MIN_ENEMY_PER_WAVE` was removed in favour of
+  `ASSUMED_MIN_ENEMIES_PER_WAVE`.
+- **Step 2 — first-spawn delay separated.** `Wave` gained
+  `spawn_start_delay_ticks`. `wave_init` sets it to the full `spawn_delay_ticks`
+  for wave 0 and 1 tick for followers. `wave_update` selects it when
+  `spawn_count == 0`; `spawn_delay_ticks` remains the between-spawn interval.
+  Shortfall/failed-spawn handling is unchanged.
+- **Step 3 — overlapping waves.** `world_update` now iterates a bounded active
+  window `wave_index ..= min(wave_index + WAVE_ACTIVE_AHEAD, wave_count - 1)`
+  (currently one ahead), activating a follower only one frame after the previous
+  wave crosses its threshold (snapshot of `threshold_crossed`). Per-wave
+  `wave_update`/`wave_flee_update`/`wave_dive_update` run for each active wave;
+  resolution still advances the leading wave and sets `level_end` only when the
+  last resolves.
+- **Constants chosen.** `WAVE_ENEMY_FLOOR = 5`, `ASSUMED_MIN_ENEMIES_PER_WAVE = 5`,
+  `WAVE_ACTIVE_AHEAD = 1`. `WAVE_ENEMY_FLOOR` is now a tuning constant adjusted
+  by feel (previously 3); see DECISIONS "Enemy counts".
+- **Share table / spawn timestamps** not yet recorded — step 4 verification
+  pending. Baseline replay comparison against the pre-3A.1 state still to run.
+- **Resolution.** `world_update` uses the single
+  `if wave_resolution_update(...) { return_roster_tick(...) }` form (one
+  resolution per frame). The resolution cascade decision (one vs. many
+  resolutions per frame) is still open.
+
 ## Current task
 
 Phases 2 and 3 are implemented and their verification runs are recorded. The
@@ -696,11 +729,14 @@ review is open for both phases and still shows the five Phase 1 findings. Phase
 1's 1.7 and 1.8 are also open, so the phase order remains a deliberate deviation.
 The 3A planning output stands: `DECISIONS.md` carries "Wave pressure", "Wave
 handoff", and "Formation position and species", and `ROADMAP.org` has the phase
-with five steps. The 3A.1 step plan is written but not started.
+with five steps. 3A.1 steps 1–3 are implemented; step 4 (verify) is pending. See
+the "3A.1 implementation" section above for constants and details.
 
 ## Next step
 
-Run `odin check src -vet` and resolve the five findings (unused `ttf` import in
+Close 3A.1 step 4: record the share table and spawn timestamps for levels 1–12,
+compare spawn timing against the pre-3A.1 baseline, and run the same-seed replay
+check. Then run `odin check src -vet` and resolve the five findings (unused `ttf` import in
 `debug.odin`, two unused locals in `procedural.odin`, two unused `bacteria_def`
 locals in `enemy.odin`) before closing Phases 2 and 3. Then decide the `--fps`
 floor: values below 12 are accepted but drop ticks under the Phase 2 clamp.
