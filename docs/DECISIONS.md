@@ -134,6 +134,10 @@ per-share floor ever need different values. The earlier value of 3 is superseded
 - The count jitter band is ±1. It was ±3 while per-wave counts were assumed to
   be 5–43; the budget split made shares 3–6, so a wider band would swamp the
   share itself.
+- Fill handoff can move a remainder from a shrunk fill wave into the nearest
+  unspawned wave, so a later wave's final count can exceed its initial split
+  share. The sum still tracks the level budget. Seeding is unchanged; only the
+  final size depends on player kills. See "Wave handoff".
 
 ## Early-level determinism
 
@@ -397,10 +401,11 @@ The crossing branch is the only part that changes in 1.3.
 
 ### Decision
 
-Bacteria flee when the fraction of the wave **destroyed** reaches a per-wave
-threshold, expressed in per-mille. That threshold is a seeded random draw, rolled
-**once per wave** at spawn time and compared deterministically on every subsequent
-frame.
+Only the last wave of a level can flee (see "Flee scope"). When it does, the
+fraction of the wave **destroyed** reaches a per-wave threshold, expressed in
+per-mille. That threshold is a seeded random draw, rolled **once per wave** at
+spawn time and compared deterministically on every subsequent frame; non-last
+waves draw it but do not use it.
 
 Fled bacteria are not removed. They withdraw and return in a later wave,
 strengthened by **resistance buffs**. On return they are restored to spawn max
@@ -434,7 +439,7 @@ actually behave.
   escalation engine.
 - Wave resolution has **three** cases, not two: dead (resolved), fled (resolved
   *and* scheduled to return), still alive (unresolved).
-- Fleeing is evaluated per wave, not per level.
+- Fleeing is evaluated on the last wave only; earlier waves cannot flee.
 - A fled bacterium requires a pending roster that outlives the wave, so that
   roster lives on `World`, not on `Wave`. See "Return scope".
 - Return scheduling must use seeded RNG, or determinism breaks.
@@ -454,6 +459,46 @@ actually behave.
   wave.spawn_index)` against `min(species_unlocked, len(BACTERIA_DEFS))`;
   returners keep their stored species. Level 1 therefore draws Strep only.
 
+## Flee scope
+
+### Decision
+
+Only the **last wave of a level** can flee. Every earlier wave must be fully
+destroyed to resolve; crossing its threshold does nothing. The last wave draws
+and uses its flee threshold as before, and its survivors enter the return roster.
+A fleeing-prohibited level (boss) still uses `1000` on the last wave, so nothing
+flees there either.
+
+This supersedes the per-wave flee rule in "Fleeing and returning": the
+threshold comparison still exists for every wave, but it is gated on the wave
+being the last one.
+
+### Reason
+
+Fleeing on every wave let the roster grow throughout a level and let a wave end
+without being cleared. Concentrating the escape on the last wave makes every
+earlier wave a real gauntlet and turns the flee into a level-closing event,
+which is also the moment that shapes the next level's opening wave.
+
+### Consequences
+
+- Mid-level waves resolve only by destruction. A level has at most one flee
+  event, on its last wave.
+- Buff rolls, `fled_count`, and roster pushes happen only on the last wave.
+- The last wave can be `.Fill` or `.Replace`; its flee phase still completes
+  before wave resolution and the level transition.
+- The effective threshold scaling (`+50 * max_buff_count`) still applies on the
+  last wave.
+- `flee_prohibited` (boss) keeps its meaning: the last wave uses `1000` and must
+  be fully destroyed.
+- The threshold is still drawn per wave (unused on non-last waves) so the
+  seeding graph is unchanged; only the gate is new.
+- `Wave` needs to know whether it is the last wave, either as a stored flag set
+  in `level_init` or as a `wave_count` argument to `wave_update`. Do not infer
+  it from `wave_index`, which advances.
+- Verification: a non-last wave left below its threshold must not flee or push
+  roster entries; the last wave must flee normally; a boss last wave must not.
+
 ## Return scope
 
 ### Decision
@@ -461,9 +506,10 @@ actually behave.
 The pending roster lives on `World` and **survives level transitions**.
 
 A bacterium that flees enters the queue and is scheduled for the **next wave** —
-one queue step, not a per-level dump. If it flees again, it is scheduled one wave
-later again. The queue is FIFO. A level therefore never opens with a flood; the
-backlog arrives one wave at a time.
+one queue step, not a per-level dump. Because only a level's last wave can flee
+(see "Flee scope"), that means the next level's opening wave. If it flees again,
+it is scheduled one wave later again. The queue is FIFO. A level therefore never
+opens with a flood; the backlog arrives one wave at a time.
 
 Carried bacteria **may flee again**, rolling a fresh buff and receiving a fresh
 health restore each time. There is no escape counter.
@@ -598,11 +644,12 @@ phase; it does not change resolution or roster ownership.
 
 ### Reason
 
-Waiting for the phase avoids two separate problems: the next wave starting while
-the previous wave's bacteria are still leaving, and fleeing bacteria needing a
-visual-only representation outside the pool. The pool and ownership stay valid
-for the whole phase. Keeping fleeing bacteria targetable makes the escape
-contestable: the player can deny a return by finishing the job during the phase.
+Waiting for the phase avoids two separate problems: the wave advancing while its
+bacteria are still leaving, and fleeing bacteria needing a visual-only
+representation outside the pool. Because only the last wave can flee, no later
+wave is ever gated on the phase. The pool and ownership stay valid for the whole
+phase. Keeping fleeing bacteria targetable makes the escape contestable: the
+player can deny a return by finishing the job during the phase.
 
 ### Consequences
 
@@ -624,9 +671,10 @@ contestable: the player can deny a return by finishing the job during the phase.
 ### Decision
 
 Each wave draws its flee threshold once, at spawn, from
-`derive_seed(wave_seed, .Level, 0)`. The threshold is a per-mille integer
-fraction **destroyed**, not a fraction remaining. The crossing test is
-`destroyed * 1000 >= spawn_count * threshold_permille`, all integer: no
+`derive_seed(wave_seed, .Level, 0)`. Only the last wave of a level uses it (see
+"Flee scope"); earlier waves draw it but cannot flee. The threshold is a
+per-mille integer fraction **destroyed**, not a fraction remaining. The crossing
+test is `destroyed * 1000 >= spawn_count * threshold_permille`, all integer: no
 division, no float compare, no boundary rounding. The rolled value is the **base**
 threshold; "Flee threshold scaling" defines the effective value the crossing test
 actually uses.
@@ -665,8 +713,8 @@ early levels and make the coin flip one-sided.
 
 ### Consequences
 
-- One independent draw per wave, so waves within a level differ from each other
-  rather than sharing a level-wide value.
+- Only the last wave uses its draw; earlier waves draw and ignore it, so waves
+  still differ but only the finale's value matters.
 - The 500 floor and the `/20` span were picked for shape, not balance, and are
   expected to be tuned in play.
 - `WaveParams.threshold` has been removed; the seed is the only source.
@@ -712,6 +760,8 @@ crossing test means killing the resistance source makes the rest easier to rout.
 - The `50` is a tuning constant, not a base-stat value, and can change without
   changing the roster or buff model.
 - This resolves the open question: the flee threshold does scale with buff count.
+- Only the last wave evaluates the crossing test, so scaling is felt once per
+  level, at the finale.
 
 ## Resistance buffs
 
@@ -1577,11 +1627,16 @@ new cadence.
 
 ### Decision
 
-Difficulty is measured by **peak simultaneous enemies**, not by total level
-budget or average per-wave size. Each level's peak must be non-decreasing as
-levels rise. The budget stays `3 + level*2` and is split across waves under
-"Enemy counts"; the drawn wave count is constrained so a rising budget cannot
-produce a smaller peak.
+Difficulty has two layers, measured separately:
+
+- **Generation invariant — peak share.** The level's largest wave share bounds
+  peak simultaneous enemies and must be non-decreasing as levels rise. The budget
+  stays `3 + level*2` and is split across waves under "Enemy counts"; the drawn
+  wave count is constrained so a rising budget cannot produce a smaller peak.
+- **Handoff target — sustained occupancy.** Fill/replace handoff is tuned so
+  sustained occupancy does not fall across levels and the screen is never idle
+  while the level is playable. It is checked with average alive over play and
+  with "no idle frames."
 
 ### Reason
 
@@ -1598,38 +1653,123 @@ poor proxy for what the player feels.
 - A bound alone is not enough if waves stay sequential: the next wave cannot
   begin before the current one clears, so peak pressure still drops at the
   handoff. This decision depends on "Wave handoff".
-- Flee thresholds and buff scaling are untouched. Peak pressure is a generation
-  invariant, not a combat rule.
+- Flee thresholds and buff scaling are untouched by this sizing rule. "Flee
+  scope" later gates fleeing to the last wave; that is a combat/roster change,
+  separate from the generation invariant.
+- Fill handoff (see "Wave handoff") produces a plateau rather than a peak:
+  reinforcing as the current wave drains keeps roughly the original density on
+  screen. That is why the handoff layer is measured by occupancy, not peak.
 
 ## Wave handoff
 
 ### Decision
 
-The next wave begins spawning while the current wave is still resolving. A wave
-still ends only when all of its own members resolve, never on a timer; what
-changes is that resolution of one wave is no longer a global gate on the next
-wave's spawn. The next wave may overlap the current wave's flee phase.
+Each wave has a handoff mode that decides how **it** starts relative to the
+previous wave:
+
+- **`.Replace`** — this wave starts only after the previous wave fully resolves.
+  This is the sequential behaviour: no overlap.
+- **`.Fill`** — this wave starts while the previous wave is still alive, once
+  that wave's live count reaches a relative threshold.
+
+Wave 0 is the opener and has no predecessor; its mode is drawn for seeding
+consistency but has no effect. A wave's mode describes its own arrival, not the
+next wave's.
+
+A fill wave starts from the same budget share as a replace wave; the total level
+budget is unchanged. When a fill wave is shrunk to fit the previous wave's free
+slots, the remainder is not lost: it moves to another wave. The fill trigger is
+
+```
+live * 1000 <= spawn_count * fill_permille
+```
+
+where `live` and `spawn_count` are the **previous wave's** active owned members
+and spawned total, and `fill_permille` is the arriving wave's own threshold. The
+trigger is gated
+on `spawn_finished`, so it cannot fire during the spawn ramp. `fill_permille`
+**falls** across the level blocks and carries a seeded per-wave variance.
+
+The mode itself is a per-wave seeded draw with a block-varying probability:
+early blocks are mostly `.Fill`, later blocks mix. The final wave is seeded like
+every other wave; there is no special-cased finale.
+
+Fill waves fill literal gaps: they spawn into slots vacated by the previous
+wave's dead members. Ownership stays with the new wave index; only the
+position is borrowed. When a fill wave's share exceeds the previous wave's free
+slots, the fill wave is **shrunk** to those slots and the remainder moves to the
+nearest not-yet-spawned wave. If there is no later wave, the remainder stays with
+the fill wave itself and spills into its own formation.
+
+Formation generation is deferred from `level_init` to a wave's first activation,
+after any redistribution, so a wave's final size drives its layout.
+
+A `.Replace` wave that follows a run of `.Fill` waves is the fake-out beat. It
+may be preceded by a deliberate short lull and a telegraph (spawn animation,
+sound, or screen flash). The lull is a planned presentation beat; it must not
+generalize into the idle gap this decision exists to remove.
+
+A wave still ends only when all of its own members resolve, never on a timer.
+Resolution of one wave is still the gate for a `.Replace` follower, but not for
+a `.Fill` one.
 
 ### Reason
 
-Today the last kill of wave N is followed by wave N+1's full `spawn_delay`
-before its first spawn, so there is an idle gap between waves. The player asked
-for no break. The gap would grow when Phase 6 gives the flee phase duration and
-exit motion, because advancement already waits for that phase.
+The player wants sustained pressure rather than a burst followed by a pause:
+fill waves keep the screen busy while the previous wave drains, and literal gap
+filling avoids two bacteria occupying one position. Falling `fill_permille`
+leaves later, larger waves more room before reinforcement and delivers bigger
+bursts, while early small waves stay populated. `.Replace` waves give a distinct
+rhythm and the fake-out: the player clears a fill chain believing the level is
+done, then a full wave arrives. Seeding the mode and threshold keeps generation
+deterministic and stops the finale from becoming predictable. Sharing one budget
+share keeps the "Enemy counts" invariant intact, and moving a shrunk wave's
+remainder forward keeps the level's total budget exact.
 
 ### Consequences
 
-- `wave_index` is no longer the sole authority for which wave is active. A
-  bounded active window is needed in `world_update`; the exact size is a tuning
-  choice for step 3A.1.
-- Ownership is already carried on the bacterium by wave index, so multiple
-  active waves need no new identity field or composite key.
-- The roster tick still fires once per wave completion, not once per frame.
-- Level end still requires every wave to resolve. Overlap changes when a wave
-  starts, not when the level ends.
-- Phase 6 adds duration and motion to the flee phase only. It must not become a
-  gate on the next wave's first spawn, or it restores the gap this decision
-  removes.
+- `wave_index` alone no longer says which waves are active; the bounded active
+  window in `world_update` remains, and a follower activates on its own mode:
+  `.Fill` on the live-count trigger, `.Replace` when the leading wave has
+  resolved.
+- Ownership is still carried on the bacterium by wave index, so overlapping
+  waves need no composite key. A fill wave's slot borrows the previous wave's
+  formation position but is owned by the new wave.
+- The `spawn_finished` gate is mandatory for `.Fill`; a wave's live count is
+  meaningless while it is still spawning.
+- Literal gap filling means the spawn walk cannot rely only on the wave's own
+  `formation_positions`; it must find inactive owned slots in the previous
+  wave's formation. This overlaps 3A.3 (multiple formations) and 3A.4
+  (position-based species), which must preserve it.
+- Formation generation moves from `level_init` to a wave's first activation, so
+  its size is final before its layout is drawn. Seeding is unchanged: the layout
+  still derives from the wave seed.
+- Shrinking a fill wave and moving the remainder changes later waves'
+  `enemy_count` at runtime, so level composition depends on player kills.
+  Decisions remain deterministic given state; a same-seed no-input replay stays
+  identical.
+- `fill_permille` and the mode draw each need a seed triple under the wave seed;
+  add them to "Seeding" when they land so the per-parent invariant holds.
+- The fake-out lull and telegraph are presentation; they must not become a
+  general between-wave pause. Phase 6's flee animation must also not gate a
+  `.Fill` spawn.
+- The final wave is seeded, so the fake-out is probabilistic, not guaranteed.
+- Only the last wave can flee (see "Flee scope"), so a mid-level fill wave
+  resolves by destruction only. The roster grows only at level end; the earlier
+  concern that overlapping waves compound the roster faster no longer applies.
+- The trigger reads live count, which depends on player kills; decisions remain
+  deterministic given state, and a same-seed no-input replay stays identical.
+- `wave_resolution_update`, the roster tick, and level end are unchanged: a wave
+  still resolves only when its own members do, and the level ends when the last
+  wave does.
+
+### Open questions (not yet decided)
+
+- **Tuning.** The `fill_permille` table and spread (start wide), the mode
+  probability ramp, and the lull duration are first-pass values, not
+  architecture. Fine-tune once testing starts.
+- **Fake-out scope.** Does every replace wave get the lull and telegraph, or
+  only a replace that follows a run of fill waves?
 
 ## Formation position and species
 

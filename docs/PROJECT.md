@@ -124,6 +124,12 @@ Implemented:
 
 Not yet implemented:
 
+- Fill/replace wave handoff: block-scaled seeded fill threshold, literal
+  vacated-slot filling with shrink-and-redistribute, deferred formation
+  generation, and the replace-after-fill lull/telegraph (3A.1 revision). The
+  current overlap waits for the previous wave's `threshold_crossed`.
+- Flee gated to the last wave only: earlier waves currently still evaluate the
+  threshold and can flee (3A.1 revision).
 - Fleeing animation.
 - Player health, contact and hazard damage, invulnerability, game over, and the
   health bar (Phase 5B).

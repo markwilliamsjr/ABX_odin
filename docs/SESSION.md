@@ -2,6 +2,8 @@
 
 ## Date
 
+2026-12-06 (wave handoff modes decided: fill/replace, relative trigger, literal
+gap-fill, fake-out lull and telegraph)
 2026-11-29 (Phase 3 frame pacing implemented and verified)
 2026-11-29 (Phase 2 steps 4–7 implemented; determinism jitter check run)
 2026-11-28 (health restore policy and regenerative shield node decided)
@@ -17,6 +19,44 @@ recorded; 3A.1 step plan written)
 2026-11-21 (1.4 decisions settled and docs updated; implementation not started)
 2026-11-19 (1.3 steps one–six plus the return spawn path, verified; 1.2
 complete 2026-11-05; earlier work 2026-11-01 and 2026-10-31)
+
+## Wave handoff decision pass (2026-12-06)
+
+No source changed. Settled the handoff model that replaces the
+`threshold_crossed` follower trigger:
+
+- Each wave has a **handoff mode**, drawn from the wave seed, describing how it
+  starts relative to the previous wave: `.Fill` or `.Replace`. Fill and replace
+  waves start from the same budget share; the level budget is unchanged.
+- `.Fill` starts this wave while the previous is still alive when
+  `live * 1000 <= previous.spawn_count * fill_permille`, gated on the previous
+  wave's `spawn_finished`. `fill_permille` belongs to the arriving wave,
+  **falls** across level blocks, and carries a seeded per-wave variance. Start
+  the band wide; fine-tune once testing starts.
+- `.Replace` starts this wave only after the previous fully resolves.
+- The mode mix is seeded with a block ramp: early blocks are mostly fill, later
+  blocks mix. The final wave is seeded like every other wave, so the fake-out is
+  probabilistic.
+- Fill waves fill **literal** gaps: they spawn into slots vacated by the previous
+  wave's dead members, owned by the new wave. If the fill wave is larger than the
+  free slots, it is **shrunk** to those slots and the remainder moves to the
+  nearest not-yet-spawned wave; with no later wave, it stays with the fill wave
+  and spills into its own formation.
+- Formation generation is **deferred** to a wave's first activation, after any
+  redistribution, so the final size drives the layout.
+- A replace wave after a run of fill waves gets a deliberate short **lull** plus
+  a **telegraph** (animation, sound, or flash). This is the fake-out beat, not a
+  general between-wave gap.
+- Difficulty has **two layers**: peak share is the generation invariant
+  (non-decreasing), sustained occupancy is the handoff target (non-decreasing,
+  no idle frames while playable).
+- Only the **last wave** can flee. Earlier waves draw their threshold but cannot
+  flee; `flee_prohibited` still uses `1000` on the last wave. This keeps the
+  roster growth at level end and removes the mid-level flee interplay with fill.
+- Open: the fake-out scope (replace-after-fill or every replace); the exact
+  `fill_permille` table and mode probabilities. Because only the last wave can
+  flee, a wave that feeds a fill trigger never flees, so fill and flee cannot
+  collide.
 
 ## Roadmap expansion (2026-11-26)
 
@@ -182,6 +222,10 @@ The six functional Phase 3 items landed. The phase vet review is still open.
   Phase 1 findings remain (`debug.odin` unused `ttf`, two unused locals in
   `procedural.odin`, two unused `bacteria_def` locals in `enemy.odin`).
 
+> Vet closed later on 2026-11-29: `odin check src -vet` is clean and roadmap 1.8,
+> Phase 2, and Phase 3 vet boxes are ticked. The "vet open" text above and in the
+> Phase 2 section is the pre-cleanup state, kept as history.
+
 ## Phase 2 progress (2026-11-24)
 
 Steps 1–3 of `docs/plans/2-determinism.md` are implemented; `odin check src` is
@@ -243,6 +287,11 @@ Planning session settled four questions:
 The phase is split into five steps: 3A.1 cadence and ramp, 3A.2 real layouts,
 3A.3 multiple regions, 3A.4 position-based species, 3A.5 dynamic feel. Only 3A.1
 has a written plan so far.
+
+> Superseded in part by the 2026-12-06 handoff pass: difficulty is now two-layer
+> (peak share for generation, sustained occupancy for handoff), the handoff uses
+> seeded fill/replace modes, and only the last wave can flee. The "front" note is
+> refined by 3A.4's continuous depth score.
 
 ## Goal
 
@@ -719,38 +768,56 @@ are clean. Step 4 (verify) is pending.
   `if wave_resolution_update(...) { return_roster_tick(...) }` form (one
   resolution per frame). The resolution cascade decision (one vs. many
   resolutions per frame) is still open.
+- **Superseded in part (2026-12-06).** The follower trigger described above is
+  `threshold_crossed`; the handoff decision replaces it with tick-driven
+  fill/replace modes, a relative fill threshold, and literal gap filling. Steps 3
+  and 4 are reopened for the new trigger.
 
 ## Current task
 
-Phases 2 and 3 are implemented and their verification runs are recorded. The
-Phase 2 plan is archived at `docs/plans/archive/2-determinism.md`; all six
-functional Phase 3 roadmap items are ticked. `odin check src` is clean. The vet
-review is open for both phases and still shows the five Phase 1 findings. Phase
-1's 1.7 and 1.8 are also open, so the phase order remains a deliberate deviation.
+Phases 2 and 3 are implemented and verified. The Phase 2 plan is archived at
+`docs/plans/archive/2-determinism.md`; all six functional Phase 3 roadmap items
+are ticked. `odin check src` and `odin check src -vet` are clean; the Phase 1
+1.8, Phase 2, and Phase 3 vet reviews are closed. Phase 1's 1.7 unit tests
+remain open, so the phase order is still a deliberate deviation.
+
 The 3A planning output stands: `DECISIONS.md` carries "Wave pressure", "Wave
-handoff", and "Formation position and species", and `ROADMAP.org` has the phase
-with five steps. 3A.1 steps 1–3 are implemented; step 4 (verify) is pending. See
-the "3A.1 implementation" section above for constants and details.
+handoff", "Flee scope", and "Formation position and species", and `ROADMAP.org`
+has the phase with five steps. 3A.1 steps 1–2 are landed, but the 2026-12-06
+handoff decision reopened the step from `threshold_crossed` to seeded
+fill/replace modes. The revised plan now has step 3 (flee gated to the last
+wave), step 4 (fill/replace handoff), step 5 (literal fill with shrink and
+redistribute, deferred formation generation), step 6 (fake-out lull and
+telegraph), and step 7 (verify). See "Wave handoff decision pass" above and the
+revised plan.
 
 ## Next step
 
-Close 3A.1 step 4: record the share table and spawn timestamps for levels 1–12,
-compare spawn timing against the pre-3A.1 baseline, and run the same-seed replay
-check. Then run `odin check src -vet` and resolve the five findings (unused `ttf` import in
-`debug.odin`, two unused locals in `procedural.odin`, two unused `bacteria_def`
-locals in `enemy.odin`) before closing Phases 2 and 3. Then decide the `--fps`
-floor: values below 12 are accepted but drop ticks under the Phase 2 clamp.
-Several findings are recorded but not scheduled: `dive_delay` is never assigned
-in `level_to_params`, so `dive_delay_ticks` is 0; dive scheduling remains
-motion-coupled through `max_simult_divers` (Phase 6 owns dive behaviour); and
-`RenderSetVSync` needs a local declaration when Phase 5 lands. After that, close
-Phase 1 (1.7 unit tests and 1.8 vet review) if the deviation is to be reconciled,
-then Phases 3A, 3B, 4, 5, and 5B. The 1.7
-test seam is still undecided: drive `level_init` end to end, or extract the
-budget split and jitter into a pure helper first. The phase-kill check and the
-full-pool spawn-failure path remain outstanding. If you want to feel the change
-before those phases land, use temporary edits (`spawn_delay`, forced wave
-counts) and revert them, as in 1.6.
+Implement the revised 3A.1 steps 3–6, then run step 7:
+
+- gate flee to the last wave;
+- add the per-wave handoff mode and the block-scaled, seeded `fill_permille`;
+- gate `.Fill` on `spawn_finished` and the live-count threshold; keep `.Replace`
+  on full resolution;
+- make fill waves spawn into vacated slots, shrink oversized ones, and move the
+  remainder to the nearest unspawned wave; defer formation generation to
+  activation;
+- add the fake-out lull and telegraph before a replace wave that follows fill;
+- record the share table, mode mix, `fill_permille`, spawn timestamps, average
+  alive, and idle frames for levels 1–12, then run the same-seed replay.
+  `odin check src -vet` is already clean.
+
+Then decide the `--fps` floor: values below 12 are accepted but drop ticks under
+the Phase 2 clamp. Several findings are recorded but not scheduled: `dive_delay`
+is never assigned in `level_to_params`, so `dive_delay_ticks` is 0; dive
+scheduling remains motion-coupled through `max_simult_divers` (Phase 6 owns dive
+behaviour); and `RenderSetVSync` needs a local declaration when Phase 5 lands.
+After that, close Phase 1 (1.7 unit tests) if the deviation is to be reconciled,
+then Phases 3A, 3B, 4, 5, and 5B. The 1.7 test seam is still undecided: drive
+`level_init` end to end, or extract the budget split and jitter into a pure
+helper first. The phase-kill check and the full-pool spawn-failure path remain
+outstanding. If you want to feel the change before those phases land, use
+temporary edits (`spawn_delay`, forced wave counts) and revert them, as in 1.6.
 
 ## Open issues
 
@@ -770,9 +837,15 @@ counts) and revert them, as in 1.6.
 - Weapon damage is a flat `3` for Neutral, PCN, and PMX; differentiation is
   Phase 7 work.
 - No weapon switching control exists; `current_ammo` is set once in `player_init`.
-- Remaining `odin check src -vet` errors are deferred to the open vet reviews at
-  the end of Phases 1–3: `ttf` in `debug.odin`, two unused `bacteria_def` locals
-  in `enemy.odin`, and `divers_count`/`potental_divers` in `procedural.odin`.
+- No known `odin check src -vet` findings remain; the Phase 1 1.8, Phase 2, and
+  Phase 3 vet reviews are closed.
+- Wave handoff: fake-out scope (replace-after-fill or every replace); the
+  `fill_permille` table and spread; and the mode probability ramp.
+- Literal gap-fill and shrink/redistribute must survive 3A.3 multiple formations
+  and 3A.4 position-based species; a fill spawn must not stack on an occupied
+  position.
+- Flee scope: only the last wave can flee; mid-level waves must resolve by
+  destruction.
 - `BuffCategory`'s zero value is `Hardy`, so unused buff slots past `buff_count`
   read as Hardy. Any consumer must loop to `buff_count`.
 - Frenzied affects only Strep entry and dive motion; Staph, E. coli, and

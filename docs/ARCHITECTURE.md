@@ -126,11 +126,56 @@ There is no other exit. In particular a wave does not end on a timer.
 
 A fleeing wave is headed for resolution when the threshold is crossed; its
 counters settle when the flee phase finishes. The wave does not advance until
-then. In 1.3 that phase is zero-length. 3A.1 allows the next wave to begin
-spawning while this wave is still resolving or fleeing, so the seam is now a
-one-way overlap: the next wave's first spawn must not wait for this phase. Phase
-6 adds duration and motion to the flee phase, but that duration must not become
-a gate on the next wave's spawn or it restores the handoff gap.
+then. In 1.3 that phase is zero-length. Under the handoff modes below, a `.Fill`
+wave may begin spawning while this wave is still resolving or fleeing; a
+`.Replace` wave waits for resolution. Phase 6 adds duration and motion to the
+flee phase, but that duration must not become a gate on a `.Fill` spawn or it
+restores the handoff gap.
+
+## Wave handoff
+
+Each wave has a handoff mode that decides how **it** starts relative to the
+previous wave. A **replace** wave starts only after the previous wave fully
+resolves. A **fill** wave starts while the previous wave is still alive, once
+that wave's live count reaches a relative threshold:
+
+```
+live * 1000 <= spawn_count * fill_permille
+```
+
+`live` and `spawn_count` are the previous wave's active owned members and spawned
+total; `fill_permille` is the arriving wave's own threshold. The trigger is
+checked only after the previous wave's spawning finishes. Wave 0 has no
+predecessor; its mode is drawn but has no effect. `fill_permille` falls
+across the level blocks and carries a seeded per-wave variance. The mode is a
+seeded per-wave draw: early blocks are mostly fill, later blocks mix. The final
+wave is drawn like any other, so the fake-out is probabilistic.
+
+Fill waves use the same budget share and spawn into slots vacated by the
+previous wave's dead members. The new bacterium is owned by the new
+wave; the position is borrowed. If the fill wave's share exceeds the previous
+wave's free slots, the fill wave is **shrunk** to those slots and the remainder
+moves to the nearest not-yet-spawned wave. If there is no later wave, the
+remainder stays with the fill wave and spills into its own formation.
+
+Because a wave's final size can change after redistribution, formation
+generation is deferred from `level_init` to the wave's first activation, when
+its size is known. The layout still derives from the wave seed.
+
+A replace wave that follows a run of fill waves is a fake-out: a short,
+deliberate lull and a telegraph (animation, sound, or flash) precede it. The
+lull is not the general between-wave gap and must not be applied to every
+handoff.
+
+A wave still ends only when its own members resolve; a fill wave overlaps the
+current wave's fight (and flee phase) without changing when either wave ends.
+
+Difficulty has two layers. **Peak share** is the generation invariant: the
+largest wave share bounds peak simultaneous enemies and must not fall across
+levels. **Sustained occupancy** is the handoff target: average alive over play
+must not fall across levels, and the screen must never be idle while the level
+is playable. Fill produces a plateau, so occupancy describes the felt pressure
+that the peak bound alone cannot.
 
 ## Fleeing, resistance, and returning
 
@@ -140,19 +185,20 @@ Bacteria that fled are by definition bacteria the player did not kill.
 
 ### Trigger
 
-Each wave draws a flee threshold from the seed **once**, at spawn. On every
-subsequent frame the threshold is compared deterministically — no per-frame
-probability anywhere in the flee path. The threshold is a per-mille fraction
-**destroyed**; when that fraction reaches it, the remaining bacteria flee and
-the wave resolves.
+Only the **last wave of a level** can flee. Every earlier wave must be fully
+destroyed; its threshold is drawn but not used. The last wave draws its flee
+threshold from the seed **once**, at spawn. On every subsequent frame the
+threshold is compared deterministically — no per-frame probability anywhere in
+the flee path. The threshold is a per-mille fraction **destroyed**; when that
+fraction reaches it, the remaining bacteria flee and the wave resolves.
 
 The rolled value is the base. The effective threshold rises with the highest buff
 count among the wave's active members, by a provisional 50 permille per buff,
 clamped to `[500, 1000]`. The effective value is recomputed at the crossing test,
 so killing the most resistant bacterium can lower it.
 
-A level marked fleeing-prohibited skips the draw and uses `1000`, meaning the wave
-cannot flee and must be fully destroyed.
+A level marked fleeing-prohibited skips the draw and uses `1000`, meaning the
+last wave cannot flee and must be fully destroyed.
 
 ### Resistance
 
@@ -189,7 +235,8 @@ the remainder stays queued for the following wave.
 
 ### The flee phase
 
-Crossing the threshold puts every remaining member of the wave into `.Fleeing`.
+Crossing the threshold on the **last wave** puts every remaining member into
+`.Fleeing`.
 The wave's counters settle at the end of the phase, but advancement waits until
 then. During the phase ownership is still valid and the fleeing bacteria remain
 targetable; a phase kill counts as destroyed and produces no roster entry. At the
@@ -239,6 +286,8 @@ root
    │  ├─ derive_seed(wave_seed, .Entry, 0)    → entry path rng
    │  ├─ derive_seed(wave_seed, .Level, 0)    → that wave's flee threshold
    │  ├─ derive_seed(wave_seed, .Wave, 0)     → that wave's count jitter
+   │  ├─ derive_seed(wave_seed, .Wave, 1)     → that wave's handoff mode draw
+   │  ├─ derive_seed(wave_seed, .Wave, 2)     → that wave's fill_permille variance
    │  └─ derive_seed(wave_seed, .Buff, slot)  → a fleeing bacterium's buff roll
    └─ the level's enemy budget is split across its waves; the split itself is
       arithmetic, not a draw
@@ -275,7 +324,9 @@ a human at the controls.
 ## Formation generation
 
 Formations, the mix of bacteria types, total bacteria spawned, and the layout are
-all procedurally generated from a set of rules.
+all procedurally generated from a set of rules. A wave's formation is generated
+at its first activation, not at `level_init`, because fill redistribution can
+change its final size. It still derives from the wave seed.
 
 For levels 1–2, entry is pinned to a single top-center point by passing a
 one-element list of available points to the entry generator. Later levels draw

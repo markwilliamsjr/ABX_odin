@@ -134,6 +134,10 @@ Full detail: [[file:DECISIONS.md::Return queue mechanics][Return queue mechanics
       finish logs (including phase elapsed time), the per-slot buff log, and
       the return log have landed.
 
+Note (2026-12-06): "Flee scope" gates fleeing to the last wave of a level.
+Everything above still holds for that wave; earlier waves draw a threshold but
+never cross into a flee. Implemented in 3A.1.
+
 *** 1.4 Resistance buff effects
 
 Decisions settled in [[file:DECISIONS.md::Buff magnitude scaling][Buff magnitude
@@ -262,8 +266,18 @@ final frame limiter, and the handoff seam exists before the flee phase gains
 animation duration. Later phase numbers are left unchanged to avoid churning
 cross-references in the other docs.
 
-- [ ] **3A.1 Wave cadence and difficulty ramp** — peak pressure non-decreasing;
-      next wave overlaps the current wave's resolve.
+- [ ] **3A.1 Wave cadence and difficulty ramp** — two-layer difficulty: peak
+      share non-decreasing (generation) and sustained occupancy non-decreasing
+      with no idle frames (handoff). Next wave overlaps via fill/replace
+      handoff. A fill wave starts when the previous wave's live count hits a
+      block-scaled, seeded relative threshold (falling across blocks); a replace
+      wave waits for full resolution. Early blocks are mostly fill, later blocks
+      mix, and the final wave is seeded like the rest. Fill waves start from the
+      same budget share and fill vacated slots; an oversized fill wave is shrunk
+      and its remainder moves to the nearest unspawned wave. Formation
+      generation is deferred to activation. A replace wave after a fill run gets
+      a short lull and a telegraph (the fake-out). Only the last wave can flee.
+      Details in the plan.
       Plan: [[file:plans/3A.1-wave-cadence-and-difficulty.md][3A.1 implementation steps]].
 - [ ] **3A.2 Real formation layouts** — implement V and semicircle in
       ~generate_formation~; seed-pick a formation per wave.
