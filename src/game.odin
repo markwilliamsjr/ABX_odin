@@ -191,14 +191,19 @@ world_update :: proc(
 		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x)
 		collision_update(&game.world.bullets, level)
 		if level.wave_index < level.wave_count {
-			crossed_before: [MAX_WAVES]bool
-			for i in 0 ..< level.wave_count {
-				crossed_before[i] = level.wave[i].threshold_crossed
-			}
 			last_active := min(level.wave_index + WAVE_ACTIVE_AHEAD, level.wave_count - 1)
 			for i in level.wave_index ..= last_active {
-				if i > level.wave_index && !crossed_before[i - 1] {
-					continue
+				if i > level.wave_index {
+					prev := &level.wave[i - 1]
+					follower := &level.wave[i]
+					switch follower.handoff_mode {
+					case .Fill:
+						if !prev.spawn_finished || prev.spawn_count == 0 do continue
+						live := prev.spawn_count - wave_resolved(prev)
+						if live * 1000 > prev.spawn_count * follower.fill_permille do continue
+					case .Replace:
+						continue
+					}
 				}
 				w := &level.wave[i]
 

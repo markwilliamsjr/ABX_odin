@@ -10,7 +10,8 @@ import sdl "vendor:sdl2"
 
 ENTRY_POINT_COUNT :: 15
 FLEE_THRESHOLD_PER_BUFF :: 50
-
+MODE_FILL_PERMILLE :: [5]int{1000, 800, 650, 500, 400}
+FILL_BASE_PERMILLE :: [5]int{800, 725, 650, 575, 500}
 ENTRY_POINTS := [ENTRY_POINT_COUNT]sdl.FPoint {
 	// Top Edge
 	{f32(SCREEN_WIDTH) * 0.1, -50},
@@ -32,23 +33,53 @@ ENTRY_POINTS := [ENTRY_POINT_COUNT]sdl.FPoint {
 	{SCREEN_WIDTH + 50, f32(SCREEN_HEIGHT) * 0.822},
 }
 
+ONE_WAVE_PERMILLE :: [25]int {
+	1000,
+	1000,
+	1000, // levels 1-3: cap forces one wave, never read
+	700,
+	650,
+	550,
+	500,
+	450,
+	400,
+	350,
+	300,
+	270,
+	240, // levels 4-13
+	210,
+	180,
+	150,
+	130,
+	110,
+	95,
+	80,
+	70,
+	62,
+	55,
+	50,
+	50, // levels 14-25
+}
+
 // ---- Types ----
 
 Wave :: struct {
-	level, enemy_count, spawn_count, species_unlocked, max_simult_divers:                  int,
-	threshold_permille:                                                                    int,
-	spawn_delay_ticks, spawn_start_delay_ticks, spawn_timer, dive_delay_ticks, dive_timer: int,
-	speed_scalar:                                                                          f32,
-	path:                                                                                  PathType,
-	formation_complete, threshold_crossed, spawn_finished, flee_phase_active:              bool,
-	flee_start_tick, formation_complete_tick, seed:                                        u64,
-	control_points:                                                                        [3]sdl.FPoint,
-	formation_positions:                                                                   [MAX_REGIONS][MAX_ENEMIES]sdl.FPoint,
-	region_start:                                                                          [MAX_REGIONS]sdl.FPoint,
-	region_enemy_count:                                                                    [MAX_REGIONS]int,
-	spawn_region, spawn_index:                                                             int,
-	diver_selection_rule:                                                                  DiverSelectionRule,
-	destroyed_count, fled_count, index, region_count:                                      int,
+	level, enemy_count, spawn_count, species_unlocked, max_simult_divers:                   int,
+	threshold_permille:                                                                     int,
+	spawn_delay_ticks, spawn_start_delay_ticks, spawn_timer, dive_delay_ticks, dive_timer:  int,
+	speed_scalar:                                                                           f32,
+	path:                                                                                   PathType,
+	formation_complete, threshold_crossed, spawn_finished, flee_phase_active, is_last_wave: bool,
+	flee_start_tick, formation_complete_tick, seed:                                         u64,
+	control_points:                                                                         [3]sdl.FPoint,
+	formation_positions:                                                                    [MAX_REGIONS][MAX_ENEMIES]sdl.FPoint,
+	region_start:                                                                           [MAX_REGIONS]sdl.FPoint,
+	region_enemy_count:                                                                     [MAX_REGIONS]int,
+	spawn_region, spawn_index:                                                              int,
+	diver_selection_rule:                                                                   DiverSelectionRule,
+	destroyed_count, fled_count, index, region_count:                                       int,
+	handoff_mode:                                                                           HandoffMode,
+	fill_permille:                                                                          int,
 }
 
 Level :: struct {
@@ -56,6 +87,11 @@ Level :: struct {
 	bacteria:                             Bacteria,
 	wave_count, level_number, wave_index: int,
 	level_end, flee_prohibited:           bool,
+}
+
+HandoffMode :: enum {
+	Fill,
+	Replace,
 }
 
 // ---- Init ----
@@ -98,6 +134,14 @@ wave_init :: proc(
 		threshold_rng := runtime.default_random_generator(&threshold_rng_state)
 		wave.threshold_permille = threshold_picker(level, threshold_rng)
 	}
+
+	handoff_rng_state := rand.create(derive_seed(wave_seed, .Handoff, 0))
+	handoff_rng := runtime.default_random_generator(&handoff_rng_state)
+	wave.handoff_mode = handoff_mode_picker(wave.level, handoff_rng)
+
+	fill_rng_state := rand.create(derive_seed(wave_seed, .Handoff, 1))
+	fill_rng := runtime.default_random_generator(&fill_rng_state)
+	wave.fill_permille = fill_permille_picker(wave.level, fill_rng)
 
 	region_size, region_count := compute_formation_bounds(wp)
 	wave.region_count = region_count
@@ -155,11 +199,8 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 	level_params := level_to_params(level.level_number)
 	wave_rng_state := rand.create(derive_seed(level_seed, .Level, 0))
 	wave_rng := runtime.default_random_generator(&wave_rng_state)
-	level.wave_count = wave_count_picker(level.level_number, wave_rng)
-	level.wave_count = min(
-		level.wave_count,
-		max(1, level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE),
-	)
+	cap := clamp(level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE, 1, MAX_WAVES)
+	level.wave_count = wave_count_picker(level.level_number, cap, wave_rng)
 	level.wave_index = 0
 	level.level_end = false
 	level.flee_prohibited = false
@@ -203,6 +244,7 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 			i,
 			level.flee_prohibited,
 		)
+		level.wave[i].is_last_wave = i == level.wave_count - 1
 	}
 
 }
@@ -293,14 +335,9 @@ wave_update :: proc(
 		effective := wave_effective_threshold(wave, bacteria)
 		if wave.destroyed_count * 1000 >= wave.spawn_count * effective {
 			wave.threshold_crossed = true
-			fmt.printfln(
-				"[wave %v] threshold crossed: destroyed = %v/%v; permille = %v",
-				wave.index,
-				wave.destroyed_count,
-				wave.spawn_count,
-				wave.threshold_permille,
-			)
-			wave_flee_begin(wave, bacteria, wave.level, total_tick)
+			if wave.is_last_wave {
+				wave_flee_begin(wave, bacteria, wave.level, total_tick)
+			}
 		}
 	}
 
@@ -480,23 +517,13 @@ generate_entry_points :: proc(
 	return result, true
 }
 
-wave_count_picker :: proc(level: int, wave_rng: runtime.Random_Generator) -> int {
-	block_number := (level - 1) / 5
-	if block_number == 0 {
-		if 1 == min(level, 4) {
-			return 1
-		}
-		return rand.int_range(1, min(level, 4) + 1, wave_rng)
-	}
-	min := 1 + block_number * 2
-	max := min + 3
-	if min > MAX_WAVES {
-		return MAX_WAVES
-	}
-	if max >= MAX_WAVES {
-		return rand.int_range(min, MAX_WAVES + 1, wave_rng)
-	}
-	return rand.int_range(min, max + 1, wave_rng)
+wave_count_picker :: proc(level: int, cap: int, wave_rng: runtime.Random_Generator) -> int {
+	if cap <= 1 do return 1
+	wave_permille := ONE_WAVE_PERMILLE
+	p1 := wave_permille[clamp(level - 1, 0, len(ONE_WAVE_PERMILLE) - 1)]
+	roll := rand.int_range(0, 1000, wave_rng)
+	if roll < p1 do return 1
+	return 2 + (roll - p1) * (cap - 1) / (1000 - p1)
 }
 
 threshold_picker :: proc(level: int, wave_rng: runtime.Random_Generator) -> int {
@@ -528,4 +555,19 @@ wave_effective_threshold :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {
 		500,
 		1000,
 	)
+}
+
+handoff_mode_picker :: proc(level: int, rng: runtime.Random_Generator) -> HandoffMode {
+	block := min((level - 1) / 5, 4)
+	roll := rand.int_range(0, 1000, rng)
+	permille := MODE_FILL_PERMILLE
+	if roll < permille[block] do return .Fill
+	return .Replace
+}
+
+fill_permille_picker :: proc(level: int, rng: runtime.Random_Generator) -> int {
+	block := min((level - 1) / 5, 4)
+	base := FILL_BASE_PERMILLE
+	spread := rand.int_range(-100, 101, rng)
+	return clamp(base[block] + spread, 300, 950)
 }

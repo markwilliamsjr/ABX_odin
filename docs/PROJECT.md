@@ -38,8 +38,9 @@ Implemented:
   entry/hold/dive/return code is duplicated placeholder behavior until each
   species gets bespoke motion in Phase 6. Each bacterium stores its owning wave
   index, with `-1` meaning not in play; the slot is cleared at death.
-- **Levels and waves.** Seeded level and wave seeds; per-level wave count; the
-  `3 + level*2` enemy budget split across waves with a floor of 3; per-wave
+- **Levels and waves.** Seeded level and wave seeds; per-level weighted wave
+  count (the one-wave weight falls with level); the `3 + level*2` enemy budget
+  split across waves with a floor of 5; per-wave
   count jitter; `wave_index`; all drawn waves initialized at level start. Each
   wave stores its own index, and the formation, diver-count, and diver-selection
   scans find members by ownership rather than by a slot list.
@@ -48,9 +49,10 @@ Implemented:
   `spawn_finished` when the budget is filled or the regions run out, so a
   shortfall wave still forms up rather than stalling.
 - **Wave resolution.** The threshold test runs once spawning has finished, sets
-  `threshold_crossed`, and removes nothing yet. A wave completes when everything
-  that spawned has left play; `wave_index` then advances once, and the last wave
-  sets `level_end` and hands off to the level transition.
+  `threshold_crossed`, and removes nothing yet. Only the last wave of a level
+  acts on a crossing and flees; earlier waves must be destroyed. A wave completes
+  when everything that spawned has left play; `wave_index` then advances once,
+  and the last wave sets `level_end` and hands off to the level transition.
 - **Procedural generation.** Seed derivation, entry-point selection, formation
   bounds, line formation layout, and entry paths. Entry is pinned to top-center
   for levels 1–2.
@@ -124,12 +126,11 @@ Implemented:
 
 Not yet implemented:
 
-- Fill/replace wave handoff: block-scaled seeded fill threshold, literal
-  vacated-slot filling with shrink-and-redistribute, deferred formation
+- Fill/replace wave handoff: block-scaled seeded fill threshold, a free-slot
+  snapshot stored by slot index, literal vacated-slot filling with one-shot
+  shrink-and-redistribute, own-entry-point fill spawns, deferred formation
   generation, and the replace-after-fill lull/telegraph (3A.1 revision). The
   current overlap waits for the previous wave's `threshold_crossed`.
-- Flee gated to the last wave only: earlier waves currently still evaluate the
-  threshold and can flee (3A.1 revision).
 - Fleeing animation.
 - Player health, contact and hazard damage, invulnerability, game over, and the
   health bar (Phase 5B).

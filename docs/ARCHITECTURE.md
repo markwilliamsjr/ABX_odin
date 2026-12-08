@@ -20,8 +20,9 @@ As the player moves through levels, different types of bacteria become able to
 spawn.
 
 A **level** is a sequence of waves. Some levels contain a single wave; others
-contain more. The number is drawn from the level's seed, with the range growing as
-levels increase.
+contain more. The count is drawn from the level's seed by a per-level weighted
+draw: early levels usually field one wave, later levels usually several, and a
+single large wave stays possible at every level.
 
 A **wave** determines:
 
@@ -32,14 +33,15 @@ A **wave** determines:
 - spawn information
 
 A level's `3 + level*2` figure is an **enemy budget**, not a per-wave count. It is
-split across the level's drawn waves, with a floor of three per wave; the floor
-wins, so a level may exceed its budget by a few bacteria. Per-wave sizes therefore
-stay small (roughly 3–6) while level length carries most of the growth.
+split across the level's drawn waves, with a floor of five per wave; the floor
+wins, so a level may exceed its budget by a few bacteria. Per-wave sizes stay at
+five or more, while the budget and wave count carry most of the growth.
 
 Generation variance ramps with level. Early levels are close to authored: level 1
-is always a single wave of five, entering from the same point. Wave-count range,
-per-wave count jitter, and entry-point choice all widen as levels increase, so
-later levels feel generated. Same-seed reproducibility is unaffected.
+is always a single wave of five, entering from the same point. The wave-count
+weights shift from one wave toward many, and per-wave count jitter and
+entry-point choice widen, so later levels feel generated. Same-seed
+reproducibility is unaffected.
 
 Formation generation happens before spawning.
 
@@ -152,11 +154,14 @@ seeded per-wave draw: early blocks are mostly fill, later blocks mix. The final
 wave is drawn like any other, so the fake-out is probabilistic.
 
 Fill waves use the same budget share and spawn into slots vacated by the
-previous wave's dead members. The new bacterium is owned by the new
-wave; the position is borrowed. If the fill wave's share exceeds the previous
-wave's free slots, the fill wave is **shrunk** to those slots and the remainder
-moves to the nearest not-yet-spawned wave. If there is no later wave, the
-remainder stays with the fill wave and spills into its own formation.
+previous wave's dead members. The new bacterium is owned by the new wave; the
+slot is borrowed. Free slots are snapshotted by stored slot index at the fill
+wave's activation, not by position, and later deaths are not refilled by that
+wave. If the fill wave's share exceeds the snapshot, the fill wave is
+**shrunk** to those slots and the remainder moves to the nearest
+not-yet-spawned wave. If there is no later wave, the remainder stays with the
+fill wave and spills into its own formation. A fill wave uses its own entry
+point and path; the borrowed slot supplies only the destination.
 
 Because a wave's final size can change after redistribution, formation
 generation is deferred from `level_init` to the wave's first activation, when
@@ -170,12 +175,15 @@ handoff.
 A wave still ends only when its own members resolve; a fill wave overlaps the
 current wave's fight (and flee phase) without changing when either wave ends.
 
-Difficulty has two layers. **Peak share** is the generation invariant: the
-largest wave share bounds peak simultaneous enemies and must not fall across
-levels. **Sustained occupancy** is the handoff target: average alive over play
-must not fall across levels, and the screen must never be idle while the level
-is playable. Fill produces a plateau, so occupancy describes the felt pressure
-that the peak bound alone cannot.
+Difficulty is carried by three properties. **Peak floor:** no wave share may fall
+below the level-1 peak of five. **Total pressure:** the `3 + level*2` budget is
+non-decreasing and is the main structural ramp. **Sustained occupancy:** average
+alive over play must not fall across levels; deliberate lulls, including the
+fake-out telegraph, are exempt. Peak cluster size is a **rhythm/variance knob**,
+not a monotonic invariant: a per-level weighted wave count makes big waves
+possible at every level but rarer as levels rise, and later levels draw more
+waves to feed the fill/replace handoff. Because a floor of five makes peak and
+wave count trade off, the occupancy target, not peak, carries the felt ramp.
 
 ## Fleeing, resistance, and returning
 

@@ -30,6 +30,7 @@ SeedCategory :: enum {
 	Enemy,
 	Level,
 	Buff,
+	Handoff,
 }
 
 FormationBounds :: struct {

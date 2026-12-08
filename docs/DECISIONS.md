@@ -146,15 +146,17 @@ per-share floor ever need different values. The earlier value of 3 is superseded
 Generation variance ramps with level. Early levels are close to authored; later
 levels are heavily seed-sensitive.
 
-- **Wave count**: block 0 (levels 1–5) draws `[1, min(level, 4)]`. Level 1 is
-  always one wave, level 2 one or two, level 3 one to three, levels 4–5 one to
-  four. Blocks 1+ keep their existing ranges.
+- **Wave count**: a seeded per-level weighted draw over `1..cap`, where
+  `cap = clamp(budget/5, 1, MAX_WAVES)`. Weight on one wave comes from
+  `ONE_WAVE_PERMILLE`: 70% at level 4, falling to a 5% floor at level 24+. The
+  remainder is uniform over `2..cap`. Levels 1–3 are forced to one wave by the
+  cap. The table is first-pass tuning and is recorded below.
 - **Per-wave count jitter**: band 0 in block 0, ±1 from block 1 onward.
 - **Entry point**: levels 1–2 pin entry to top-center (`ENTRY_POINTS[2]`); levels
   3+ draw from the full set.
 
-Ranges are drawn inclusively; see "Range semantics". The earlier exclusive
-behaviour is superseded.
+Jitter and threshold ranges are drawn inclusively; see "Range semantics". The
+earlier exclusive behaviour is superseded.
 
 ### Reason
 
@@ -183,30 +185,32 @@ the generator would add a second code path for the same outcome.
   to avoid a panic are therefore redundant. The band-0 jitter still skips its
   draw because zero jitter is the rule, not because the range is empty;
   skipping remains harmless because every draw site owns a throwaway RNG.
-- The floor/budget overrun is confined to levels 4, 6 and 7.
-- Level 5 to 6 has a structural discontinuity: the maximum rises 4 to 6 while the
-  minimum jumps 1 to 3. It is inherited from block-based ranges, not introduced by
-  the ramp.
+- With the count capped at `budget/5`, the split's base share is at least five,
+  so the per-share floor no longer raises a level's total. The ±1 per-wave jitter
+  can still push it above budget by up to the wave count.
+- The weighted draw removes the block-start discontinuity that the old minima
+  created: a later level can still draw one wave, so a large cluster never
+  becomes impossible. It does not promise that later levels draw large clusters
+  more often.
 - If formation regions ever multiply, the pinned entry slice must hold at least
   `region_count` points, or `generate_entry_points` returns `ok = false`.
 - Later variance sources (formation variety, species choice) should be gated by
   level the same way, so the opening does not drift back toward generated.
 
-Wave-count ranges by block (5 levels per block; the table is the intended
-inclusive range):
+`ONE_WAVE_PERMILLE` is the per-mille chance of drawing exactly one wave; the
+remainder is uniform over `2..cap`.
 
-| block | levels | range |
-|-------+--------+-------|
-|     0 |    1–5 |   1–4 |
-|     1 |   6–10 |   3–6 |
-|     2 |  11–15 |   5–8 |
-|     3 |  16–20 |   7–10 |
-|     4 |  21–25 |   9–10 |
-|    5+ |    26+ |    10 |
+| levels | P(1) per level |
+|--------|----------------|
+| 1–3    | not read (the cap forces one wave) |
+| 4–8    | 700, 650, 550, 500, 450 |
+| 9–13   | 400, 350, 300, 270, 240 |
+| 14–18  | 210, 180, 150, 130, 110 |
+| 19–23  | 95, 80, 70, 62, 55 |
+| 24–25  | 50, 50 |
+| 26+    | 50 (clamped) |
 
-Block 0 draws `[1, min(level, 4)]`: level 1 is always one wave, level 2 one or
-two, level 3 one to three, levels 4–5 one to four. Adjacent blocks overlap by
-two values, so escalation is non-decreasing rather than strictly increasing.
+The pre-3A.1 block ranges are gone; the weighted draw replaced them.
 `MAX_WAVES` is 10.
 
 ## Range semantics
@@ -216,14 +220,15 @@ two values, so escalation is non-decreasing rather than strictly increasing.
 Ranges are inclusive, and the documented ranges are the source of truth.
 Odin's `rand.int_range` is exclusive at the upper bound, so every draw site
 passes `hi + 1` rather than rewriting the range to match the API. This covers
-the block-0 wave count, the block 1+ wave count, the per-wave count jitter, and
-the flee-threshold spread.
+the per-wave count jitter and the flee-threshold spread.
 
 ### Reason
 
 The wave-count table, the count jitter, and the threshold spread were all
 written as if the range were inclusive. Treating the table as the specification
-keeps one description of intended behaviour instead of two.
+keeps one description of intended behaviour instead of two. The wave count has
+since moved to a weighted draw; the inclusive rule now covers the count jitter
+and the flee threshold.
 
 The jitter made the cost visible: `int_range(-band, band)` with `band = 1`
 produced only `-1` and `0`, so block 1+ waves were systematically smaller than
@@ -233,16 +238,13 @@ designed rather than merely short at the upper edge.
 
 - Every draw of this kind adds one to its upper bound. A draw that keeps the
   API's native exclusive bound is now a bug, not a style choice.
-- The `MAX_WAVES` clamp is applied before the `+1`, or a saturated block draws
-  one past the cap. Block 3 is the boundary case: its raw maximum equals
-  `MAX_WAVES`, so the clamped path has to trigger on `>=`, not `>`, or it falls
-  through to the unclamped draw. Block 3 draws 7–10, block 4 9–10, and block 5+
-  returns 10.
+- The `MAX_WAVES` clamp for the wave count now lives in `level_init` as part of
+  `cap`; the old range `+1` interaction it described no longer exists.
 - Guards that existed only to avoid an `int_range` panic on a collapsed range
   are no longer required, because the upper bound is always above the lower.
-  The level-1 shortcut is retained anyway; it is redundant but harmless, and it
-  keeps level 1 from drawing a value it cannot use. The band-0 jitter still
-  skips its draw, because zero jitter is the rule.
+  The `cap <= 1` early return in `wave_count_picker` is retained anyway; it is
+  redundant for correctness but skips the draw for levels 1–3. The band-0 jitter
+  still skips its draw, because zero jitter is the rule.
 - The flee-threshold spread is symmetric ±50 again, superseding the `[-50, 49]`
   note under "Flee threshold".
 - Regenerating an existing seed produces different wave counts and jitters than
@@ -1627,38 +1629,63 @@ new cadence.
 
 ### Decision
 
-Difficulty has two layers, measured separately:
+Difficulty is carried by three properties, with peak cluster size demoted to a
+rhythm knob:
 
-- **Generation invariant — peak share.** The level's largest wave share bounds
-  peak simultaneous enemies and must be non-decreasing as levels rise. The budget
-  stays `3 + level*2` and is split across waves under "Enemy counts"; the drawn
-  wave count is constrained so a rising budget cannot produce a smaller peak.
-- **Handoff target — sustained occupancy.** Fill/replace handoff is tuned so
-  sustained occupancy does not fall across levels and the screen is never idle
-  while the level is playable. It is checked with average alive over play and
-  with "no idle frames."
+- **Peak floor.** No wave share may fall below the level-1 peak of five. This is
+  the only monotonic guarantee about cluster size; it does not promise that later
+  waves get bigger.
+- **Total pressure.** The level budget stays `3 + level*2` and is split across
+  waves under "Enemy counts". It is non-decreasing and is the main structural
+  ramp.
+- **Sustained occupancy.** Fill/replace handoff is tuned so average alive over
+  play does not fall across levels. Deliberate lulls and the fake-out telegraph
+  are excepted; there is no "no idle frames" requirement.
+- **Wave count is a per-level weighted draw** over `1..MAX_WAVES`, masked to the
+  cap `max(1, budget/5)` and renormalised. Weight on one wave falls as the level
+  rises, with a floor around 5%, so big waves stay possible but get rarer.
+  Weighting later levels toward more waves also feeds the occupancy ramp: more
+  waves means more fill/replace handoffs.
 
 ### Reason
 
-Level 1 fields five enemies in one wave. Level 2 draws one or two waves under a
-budget of seven; the two-wave case splits into four and three, so the largest
-cluster the player sees drops from five to four. The budget rose while the
-pressure fell, which is the opposite of the intended ramp. Average share is a
+Level 1 fields five enemies in one wave. Level 2 originally drew one or two waves
+under a budget of seven; the two-wave case split into four and three, so the
+largest cluster the player saw dropped from five to four. The budget rose while
+the pressure fell, which is the opposite of the intended ramp. Average share is a
 poor proxy for what the player feels.
+
+The cap fixed that floor, and a first revision tried to guarantee a rising
+*ceiling* by flattening the block minima. But a floor of five makes peak and
+wave count trade off linearly: `peak ≤ budget − 5·(count − 1)`. Any level that
+draws many waves has small ones, so a guarantee that the typical peak rises
+would force most high levels to be a single huge wave. That removes the
+multi-wave churn the handoff needs and makes the later game flat. The ramp is
+therefore carried by the budget and by occupancy, while peak is treated as a
+rhythm knob: big waves stay possible, not promised. The initial draw is weighted
+toward one wave at low levels and away from it at high levels, so early levels
+stay simple and later levels have more waves to overlap.
 
 ### Consequences
 
-- Wave count stays a seeded draw. Only its bound is constrained, so no run
-  history enters wave seeding and level 1's one-wave-of-five shape survives.
+- Wave count stays a seeded draw, now weighted per level. No run history enters
+  wave seeding, and level 1's one-wave-of-five shape survives because the cap
+  forces it.
+- Peak is allowed to shrink at a later level. That is expected, not a bug, as
+  long as the floor of five holds and occupancy does not fall.
+- Weighting later levels toward more waves deliberately trades cluster size for
+  more handoffs and steadier occupancy. Big waves remain possible at every
+  level through the odds floor; they are not typical.
 - A bound alone is not enough if waves stay sequential: the next wave cannot
-  begin before the current one clears, so peak pressure still drops at the
-  handoff. This decision depends on "Wave handoff".
+  begin before the current one clears, so pressure still drains at the handoff.
+  This decision depends on "Wave handoff".
 - Flee thresholds and buff scaling are untouched by this sizing rule. "Flee
   scope" later gates fleeing to the last wave; that is a combat/roster change,
-  separate from the generation invariant.
-- Fill handoff (see "Wave handoff") produces a plateau rather than a peak:
-  reinforcing as the current wave drains keeps roughly the original density on
-  screen. That is why the handoff layer is measured by occupancy, not peak.
+  separate from the pressure ramp.
+- Fill handoff (see "Wave handoff") gives one reinforcement burst per handoff:
+  the fill wave is sized to the free slots present when it activates. It is not
+  a continuous plateau, so occupancy is measured as an average, not as a
+  no-idle guarantee.
 
 ## Wave handoff
 
@@ -1695,11 +1722,14 @@ early blocks are mostly `.Fill`, later blocks mix. The final wave is seeded like
 every other wave; there is no special-cased finale.
 
 Fill waves fill literal gaps: they spawn into slots vacated by the previous
-wave's dead members. Ownership stays with the new wave index; only the
-position is borrowed. When a fill wave's share exceeds the previous wave's free
-slots, the fill wave is **shrunk** to those slots and the remainder moves to the
-nearest not-yet-spawned wave. If there is no later wave, the remainder stays with
-the fill wave itself and spills into its own formation.
+wave's dead members. Ownership stays with the new wave index; only the slot is
+borrowed. Free slots are snapshotted by stored formation-slot index at the fill
+wave's activation and are not extended by later deaths. When a fill wave's share
+exceeds that snapshot, the fill wave is **shrunk** to those slots and the
+remainder moves to the nearest not-yet-spawned wave. If there is no later wave,
+the remainder stays with the fill wave itself and spills into its own formation.
+A fill wave enters through its **own** entry point and path; the borrowed slot
+supplies only the destination.
 
 Formation generation is deferred from `level_init` to a wave's first activation,
 after any redistribution, so a wave's final size drives its layout.
@@ -1707,7 +1737,8 @@ after any redistribution, so a wave's final size drives its layout.
 A `.Replace` wave that follows a run of `.Fill` waves is the fake-out beat. It
 may be preceded by a deliberate short lull and a telegraph (spawn animation,
 sound, or screen flash). The lull is a planned presentation beat; it must not
-generalize into the idle gap this decision exists to remove.
+generalize into a general between-wave pause. Deliberate lulls are exempt from
+any occupancy target.
 
 A wave still ends only when all of its own members resolve, never on a timer.
 Resolution of one wave is still the gate for a `.Replace` follower, but not for
@@ -1718,10 +1749,10 @@ a `.Fill` one.
 The player wants sustained pressure rather than a burst followed by a pause:
 fill waves keep the screen busy while the previous wave drains, and literal gap
 filling avoids two bacteria occupying one position. Falling `fill_permille`
-leaves later, larger waves more room before reinforcement and delivers bigger
-bursts, while early small waves stay populated. `.Replace` waves give a distinct
-rhythm and the fake-out: the player clears a fill chain believing the level is
-done, then a full wave arrives. Seeding the mode and threshold keeps generation
+means early fills trigger sooner but with fewer free slots, while later fills
+wait longer and deliver larger bursts. `.Replace` waves give a distinct rhythm
+and the fake-out: the player clears a fill chain believing the level is done,
+then a full wave arrives. Seeding the mode and threshold keeps generation
 deterministic and stops the finale from becoming predictable. Sharing one budget
 share keeps the "Enemy counts" invariant intact, and moving a shrunk wave's
 remainder forward keeps the level's total budget exact.
@@ -1738,16 +1769,23 @@ remainder forward keeps the level's total budget exact.
 - The `spawn_finished` gate is mandatory for `.Fill`; a wave's live count is
   meaningless while it is still spawning.
 - Literal gap filling means the spawn walk cannot rely only on the wave's own
-  `formation_positions`; it must find inactive owned slots in the previous
-  wave's formation. This overlaps 3A.3 (multiple formations) and 3A.4
-  (position-based species), which must preserve it.
+  `formation_positions`; it must use a snapshot of the previous wave's free
+  slots. Slots are identified by stored index, not by position, because
+  different waves can generate identical coordinates. This overlaps 3A.3
+  (multiple formations) and 3A.4 (position-based species), which must preserve
+  it.
+- The free-slot snapshot is taken once, at activation. A fill wave is a
+  one-shot reinforcement; deaths after it activates are not refilled by it.
+  This is why the handoff layer is measured by average occupancy.
+- A fill wave uses its own entry point and path even when it borrows the
+  previous wave's slot. The borrowed slot is a destination, not an identity.
 - Formation generation moves from `level_init` to a wave's first activation, so
   its size is final before its layout is drawn. Seeding is unchanged: the layout
   still derives from the wave seed.
 - Shrinking a fill wave and moving the remainder changes later waves'
   `enemy_count` at runtime, so level composition depends on player kills.
-  Decisions remain deterministic given state; a same-seed no-input replay stays
-  identical.
+  Shrinking is one-shot and uses the activation snapshot. Decisions remain
+  deterministic given state; a same-seed no-input replay stays identical.
 - `fill_permille` and the mode draw each need a seed triple under the wave seed;
   add them to "Seeding" when they land so the per-parent invariant holds.
 - The fake-out lull and telegraph are presentation; they must not become a

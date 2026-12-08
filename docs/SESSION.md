@@ -2,6 +2,11 @@
 
 ## Date
 
+2026-12-07 (3A.1 step 3 landed: flee gated to the last wave)
+2026-12-07 (3A.1 step 1 landed: per-level weighted wave count)
+2026-12-07 (3A.1 pressure metric revised: peak floor + budget + occupancy ramp,
+per-level weighted wave counts, one-shot fill, free-slot snapshot, own entry
+point)
 2026-12-06 (wave handoff modes decided: fill/replace, relative trigger, literal
 gap-fill, fake-out lull and telegraph)
 2026-11-29 (Phase 3 frame pacing implemented and verified)
@@ -57,6 +62,58 @@ No source changed. Settled the handoff model that replaces the
   `fill_permille` table and mode probabilities. Because only the last wave can
   flee, a wave that feeds a fill trigger never flees, so fill and flee cannot
   collide.
+
+> Superseded in part by "3A.1 pressure metric (2026-12-07)" below: peak is a
+> floor, not a monotonic ceiling; the block minima are replaced by a per-level
+> weighted draw; fill is one-shot; free slots are stored by index; fill waves use
+> their own entry point; and the no-idle requirement is withdrawn.
+
+## 3A.1 plan revisions (2026-12-07)
+
+> Superseded by "3A.1 pressure metric" below. The peak-ceiling wording recorded
+> here is no longer the plan.
+
+No source changed. Revised the 3A.1 plan after checking it against the code:
+
+- **Peak share is a ceiling, not a per-level guarantee.** The cap
+  `budget / 5` ensures no wave below five, but at block starts it equals the new
+  minimum wave count, forcing all-five waves. Level 6's largest wave was
+  therefore at most six after level 5's seven or more. The block minima will be
+  flattened so the peak-share ceiling keeps rising. Step 1 is reopened; the exact
+  ranges are chosen there.
+- **Fill is one-shot shrink and redistribute.** A fill wave snapshots the
+  previous wave's free slots at activation; if its share is larger, it shrinks
+  to the snapshot and moves the remainder to the nearest unspawned wave. Later
+  deaths are not refilled by that wave.
+- **Free slots are identified by stored formation-slot index**, not by position,
+  because different waves can generate identical coordinates.
+- **A fill wave uses its own entry point and path.** The borrowed slot supplies
+  only the destination, so the reinforcement reads as its own wave.
+- **"No idle frames" is withdrawn.** Deliberate lulls and the fake-out telegraph
+  are allowed; sustained occupancy is measured as an average.
+
+## 3A.1 pressure metric (2026-12-07)
+
+No source changed. Replaced the peak-share ceiling with a three-property model:
+
+- **Peak floor.** No wave below five. This is the only monotonic guarantee about
+  cluster size; it does not promise later waves get bigger.
+- **Total pressure.** The `3 + level*2` budget is non-decreasing and is the main
+  structural ramp.
+- **Sustained occupancy.** Average alive over play is non-decreasing; deliberate
+  lulls and the fake-out telegraph are excepted. The handoff carries the felt
+  ramp.
+- **Peak is a rhythm/variance knob.** A floor of five makes peak and wave count
+  trade off (`peak ≤ budget − 5·(count − 1)`), so demanding a rising typical peak
+  would force high levels into one huge wave and remove the handoff.
+- **Wave count is a per-level weighted draw** over `1..cap`, where `cap` is
+  `clamp(budget/5, 1, MAX_WAVES)`. Weight on one wave falls with level and floors
+  at 5%, so big waves stay possible but rarer; later levels draw more waves,
+  which feeds the fill/replace handoff. The weights are `ONE_WAVE_PERMILLE`,
+  recorded in DECISIONS "Early-level determinism".
+
+This supersedes the "peak-share ceiling" wording in this file, `DECISIONS.md`,
+`ARCHITECTURE.md`, and `ROADMAP.org`.
 
 ## Roadmap expansion (2026-11-26)
 
@@ -288,8 +345,8 @@ The phase is split into five steps: 3A.1 cadence and ramp, 3A.2 real layouts,
 3A.3 multiple regions, 3A.4 position-based species, 3A.5 dynamic feel. Only 3A.1
 has a written plan so far.
 
-> Superseded in part by the 2026-12-06 handoff pass: difficulty is now two-layer
-> (peak share for generation, sustained occupancy for handoff), the handoff uses
+> Superseded in part: difficulty is now peak floor + budget + occupancy ramp
+> (peak is a rhythm knob, per "3A.1 pressure metric" above), the handoff uses
 > seeded fill/replace modes, and only the last wave can flee. The "front" note is
 > refined by 3A.4's continuous depth score.
 
@@ -783,29 +840,31 @@ remain open, so the phase order is still a deliberate deviation.
 
 The 3A planning output stands: `DECISIONS.md` carries "Wave pressure", "Wave
 handoff", "Flee scope", and "Formation position and species", and `ROADMAP.org`
-has the phase with five steps. 3A.1 steps 1–2 are landed, but the 2026-12-06
-handoff decision reopened the step from `threshold_crossed` to seeded
-fill/replace modes. The revised plan now has step 3 (flee gated to the last
-wave), step 4 (fill/replace handoff), step 5 (literal fill with shrink and
-redistribute, deferred formation generation), step 6 (fake-out lull and
-telegraph), and step 7 (verify). See "Wave handoff decision pass" above and the
-revised plan.
+has the phase with five steps. 3A.1 steps 1–3 are landed; the 2026-12-06 handoff
+decision reopened the follower trigger from `threshold_crossed` to seeded
+fill/replace modes, and the 2026-12-07 passes settled the peak floor + occupancy
+ramp, the per-level weighted count, one-shot shrink, free-slot snapshot, and own
+entry point. The revised plan now has step 4 (fill/replace handoff), step 5
+(literal fill with shrink and redistribute, deferred formation generation), step
+6 (fake-out lull and telegraph), and step 7 (verify). See "Wave handoff decision
+pass", "3A.1 plan revisions", and "3A.1 pressure metric" above and the revised
+plan.
 
 ## Next step
 
-Implement the revised 3A.1 steps 3–6, then run step 7:
+Implement the revised 3A.1 steps 4–6 and run step 7:
 
-- gate flee to the last wave;
 - add the per-wave handoff mode and the block-scaled, seeded `fill_permille`;
 - gate `.Fill` on `spawn_finished` and the live-count threshold; keep `.Replace`
   on full resolution;
-- make fill waves spawn into vacated slots, shrink oversized ones, and move the
-  remainder to the nearest unspawned wave; defer formation generation to
-  activation;
+- snapshot the previous wave's free slots at activation by stored slot index;
+- make fill waves spawn into those slots with their own entry point, shrink
+  oversized ones, and move the remainder to the nearest unspawned wave; defer
+  formation generation to activation;
 - add the fake-out lull and telegraph before a replace wave that follows fill;
-- record the share table, mode mix, `fill_permille`, spawn timestamps, average
-  alive, and idle frames for levels 1–12, then run the same-seed replay.
-  `odin check src -vet` is already clean.
+- record the share table, mode mix, `fill_permille`, spawn timestamps, and
+  average alive for levels 1–12 with a deterministic kill driver, then run the
+  same-seed replay. `odin check src -vet` is already clean.
 
 Then decide the `--fps` floor: values below 12 are accepted but drop ticks under
 the Phase 2 clamp. Several findings are recorded but not scheduled: `dive_delay`
@@ -841,9 +900,11 @@ temporary edits (`spawn_delay`, forced wave counts) and revert them, as in 1.6.
   Phase 3 vet reviews are closed.
 - Wave handoff: fake-out scope (replace-after-fill or every replace); the
   `fill_permille` table and spread; and the mode probability ramp.
+- 3A.1 fill and overlap verification needs a temporary deterministic kill
+  driver; a no-input replay cannot trigger fill.
 - Literal gap-fill and shrink/redistribute must survive 3A.3 multiple formations
-  and 3A.4 position-based species; a fill spawn must not stack on an occupied
-  position.
+  and 3A.4 position-based species; slots are matched by stored index, not
+  position, so a fill spawn cannot stack on an occupied slot.
 - Flee scope: only the last wave can flee; mid-level waves must resolve by
   destruction.
 - `BuffCategory`'s zero value is `Hardy`, so unused buff slots past `buff_count`
