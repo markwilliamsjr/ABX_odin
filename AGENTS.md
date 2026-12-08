@@ -238,11 +238,19 @@ documentation when available:
 * `DECISIONS.md` — why important decisions were made
 * `ROADMAP.org` — planned work
 * `SESSION.md` — current working context
+* `TUNING.md` — provisional numbers and first-pass values
 * `docs/plans/` — step-by-step plans for the active roadmap item
+* `docs/archive/` — history only; never current guidance
 
 Step plans live only under `docs/plans/`, one file per numbered roadmap item,
 starting from `_template.md`. When a step lands, set `Status: done`, add an
 Outcome, and move it to `docs/plans/archive/`.
+
+The working documents hold only current material. When a decision is
+superseded or a session is finished, update the working entry in place and
+move the old text to `docs/archive/` rather than appending a "superseded by"
+note. Keep `DECISIONS.md` to live constraints and `SESSION.md` to the current
+slice; `docs/archive/` keeps the full record verbatim.
 
 Do not contradict an established decision without explaining why
 you believe the decision should be reconsidered.
@@ -296,10 +304,12 @@ Possible destinations:
 * `DECISIONS.md`
 * `ROADMAP.org`
 * `SESSION.md`
+* `TUNING.md`
 * `docs/plans/`
 
 Explain where it belongs before modifying the file if the destination
-is ambiguous.
+is ambiguous. Superseded material moves to `docs/archive/` as part of the
+update; the archive is never the destination for new information.
 
 Do not modify source code.
 
@@ -324,6 +334,8 @@ Why it was decided.
 What this decision means for the project.
 
 Only record information actually established by the developer.
+If the decision replaces an earlier one, rewrite that entry and move the old
+text to `docs/archive/` instead of keeping both.
 
 ---
 
@@ -349,11 +361,13 @@ Do not automatically expand the scope of the project.
 
 ## "Update the session"
 
-Update `SESSION.md` with the current state of the work.
+Update `SESSION.md` with the current state of the work. It is working
+context, not a diary: keep the current slice, the next step, and a short
+list of recent landings, and move finished session logs to `docs/archive/`.
 
 Include:
 
-* What was completed
+* What was completed recently
 * Important decisions
 * Problems discovered
 * Current task
