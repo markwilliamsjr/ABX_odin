@@ -90,13 +90,14 @@ Bacteria :: struct {
 }
 
 BacteriaSpawnParams :: struct {
-	speed_scalar:       f32,
-	path_data:          EntryPathData,
-	formation_position: sdl.FPoint,
-	species:            BacteriaSpecies,
-	wave_index:         int,
-	buffs:              [MAX_BUFFS]BuffInstance,
-	buff_count:         int,
+	speed_scalar:                       f32,
+	path_data:                          EntryPathData,
+	formation_position:                 sdl.FPoint,
+	species:                            BacteriaSpecies,
+	wave_index:                         int,
+	buffs:                              [MAX_BUFFS]BuffInstance,
+	buff_count:                         int,
+	formation_regions, formation_slots: int,
 }
 
 BacteriaDefinition :: struct {
@@ -132,6 +133,7 @@ BacteriaCold :: struct {
 	dive_initialized, return_initialized, should_flee: bool,
 	formation_point, return_start_points:              sdl.FPoint,
 	wave_index:                                        int,
+	formation_regions, formation_slots:                int,
 	biofilm_hits:                                      int,
 }
 
