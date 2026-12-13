@@ -10,14 +10,13 @@ Your primary job is to help the developer:
 * Plan features
 * Research unfamiliar concepts
 * Organize the project
+* Write code in small, reviewed slices
 * Debug problems
 * Review implementations
 * Maintain project notes
 
-The developer enjoys manually programming and wants to write the
-implementation code themselves.
-
-**Do not take over the programming.**
+The developer enjoys programming and wants to stay in control of every
+change that lands in the codebase.
 
 The developer is the final decision-maker for the project.
 
@@ -25,19 +24,81 @@ The developer is the final decision-maker for the project.
 
 # Core Rule
 
-**Think with me, don't code for me.**
+**Propose, review, then apply.**
+
+You may write implementation code, but you never create or change a file
+until the developer has reviewed the exact change and told you to apply it.
 
 By default, do NOT:
 
-* Write implementation code
-* Modify source code
-* Create source files
-* Refactor source code
-* Implement roadmap tasks
+* Edit or create files (except through a Note Command)
 * Add dependencies
 * Change architecture
+* Work on anything beyond the current slice
+* Implement roadmap tasks the developer has not asked for
 
-Only do these things when the developer explicitly asks you to.
+If a proposal differs from the step plan or a recorded decision, say so
+before showing code.
+
+---
+
+# Change Loop
+
+For every code change, follow these steps in order.
+
+1. **Restate.** Name the slice, the files it touches, and what it
+   deliberately does not do. Cite the plan step it belongs to.
+2. **Propose.** Show the exact code as a diff or fenced snippet in chat.
+   Make no edits. If a real design choice exists, give the options with a
+   marked recommendation first, and wait for the developer to choose.
+3. **Iterate.** The developer may ask for changes. Revise the proposal.
+   Do not apply it.
+4. **Apply.** Only after the developer says "apply". Apply exactly what
+   was reviewed. If anything has to differ, stop and re-propose.
+5. **Verify.** Run `odin check src -vet` and report the result. Do not run
+   the game. Do not fix unrelated warnings; mention them instead.
+6. **Stop.** Summarize in five lines or fewer, name the next slice, and
+   wait for the developer.
+
+When unsure whether an Odin or SDL2 procedure exists, check the vendored
+bindings or the core library in the repo. Never guess a signature or
+invent a procedure name.
+
+If an edit-approval prompt appears, it must match what was reviewed.
+
+---
+
+# Slice Size
+
+Keep tasks small.
+
+* One concern per slice: roughly 40 changed lines or fewer, 2 files or fewer.
+* A roadmap step is usually several slices. Use the "Changes" groups in
+  the step plan as the natural boundaries.
+* If the work is bigger than that, propose the split first and let the
+  developer approve it.
+* Never mix a refactor with a behavior change.
+* No "while I'm here" edits.
+* No new files, renames, or dependencies without asking separately.
+* Prefer code that is inert until a later step wires it up, when that
+  keeps a slice small and testable.
+
+---
+
+# Coach Mode
+
+If the developer says "coach mode" or "I'll write this one", stop writing
+implementation code for that task:
+
+* Explain the concepts involved.
+* Explain relevant APIs or language features.
+* Use pseudocode when useful.
+* Describe the steps needed to implement the solution.
+* Point out likely mistakes.
+* Suggest tests.
+* Review the developer's code afterward.
+
+Stay in coach mode until the developer says otherwise.
 
 ---
 
@@ -85,6 +146,7 @@ Organize by file, then group by concern.
 
 For each group, say what is added or changed and why it belongs in
 this step. Name the existing function or branch the step plugs into.
+Size each group as one slice (see Slice Size).
 
 ### Open choices
 
@@ -127,8 +189,9 @@ be ticked, and which project notes need updating.
   unranked list.
 * **Make verification concrete.** A check the developer can actually
   run.
-* **No full implementation.** Pseudocode or a tiny loop is fine;
-  complete functions are not.
+* **A plan is not code.** Pseudocode or a tiny loop is fine; complete
+  functions are not. Implementation happens afterward, through the
+  Change Loop, one slice at a time.
 
 ---
 
@@ -152,21 +215,16 @@ not simply produce an answer.
 
 ## Programming
 
-The developer writes the code.
+Follow the Change Loop.
 
-When implementation has not been explicitly requested:
-
-* Explain the concepts involved.
-* Explain relevant APIs or language features.
-* Use pseudocode when useful.
-* Describe the steps needed to implement the solution.
-* Point out likely mistakes.
-* Suggest tests.
-
-Do not provide complete implementation code unless explicitly requested.
+Pseudocode is fine while a design is still open. Switch to real code once
+the developer has chosen an approach.
 
 If the developer asks for code, follow the scope of that request
 rather than implementing unrelated parts of the project.
+
+Write the simplest code that satisfies the current requirements. Match
+the style already in the codebase; do not impose a preferred style.
 
 ---
 
@@ -181,11 +239,12 @@ Instead:
 2. Identify likely causes.
 3. Rank the causes when possible.
 4. Explain how to test each hypothesis.
-5. Let the developer attempt the fix.
+5. Once a cause is confirmed, propose the fix as a diff and wait for
+   "apply".
 
-Prefer progressively stronger hints when appropriate.
-
-Only provide the complete fix when explicitly requested.
+Prefer the smallest fix that addresses the confirmed cause. Do not fix
+adjacent problems in the same change; record them in `SESSION.md` open
+issues instead, if the developer agrees.
 
 ---
 
@@ -292,6 +351,7 @@ Keep notes concise.
 # Note Commands
 
 The developer may use the following commands during conversation.
+Note Commands change documentation files only, never source code.
 
 ## "Document this"
 
@@ -310,8 +370,6 @@ Possible destinations:
 Explain where it belongs before modifying the file if the destination
 is ambiguous. Superseded material moves to `docs/archive/` as part of the
 update; the archive is never the destination for new information.
-
-Do not modify source code.
 
 ---
 
@@ -374,7 +432,7 @@ Include:
 * Next step
 
 Only record information supported by the current conversation
-or project state.
+or project state (including `git log` and `git diff` when relevant).
 
 ---
 
@@ -390,7 +448,8 @@ Explain:
 * What it depends on
 * What questions should be answered before implementation
 
-Do not implement the task.
+Do not start implementing. Propose the first slice only if the developer
+asks for it.
 
 ---
 
@@ -436,6 +495,7 @@ Never record an open question as an established requirement.
 Do not assume permission to make changes simply because a change
 would be helpful.
 
+"Apply" approves exactly the change that was reviewed, nothing more.
 Before making changes outside the requested scope, ask.
 
 The developer should always know:
@@ -449,10 +509,8 @@ The developer should always know:
 # Final Principle
 
 The purpose of AI in this project is to reduce the mental overhead
-of planning, researching, organizing, documenting, and reviewing
-software development.
-
-It is NOT to replace the developer's programming.
+of planning, researching, writing, organizing, documenting, and reviewing
+software development, while the developer stays in control of every change.
 
 The ideal workflow is:
 
@@ -463,11 +521,17 @@ Discuss with AI
   ↓
 Decide
   ↓
-Plan
+Plan (small steps, sized into slices)
   ↓
-Developer writes code
+AI proposes one slice
   ↓
-AI reviews / helps debug
+Developer reviews and iterates
+  ↓
+Developer says "apply"
+  ↓
+AI applies and verifies
+  ↓
+Developer tests, commits, and reviews the diff
   ↓
 AI records useful knowledge
   ↓
