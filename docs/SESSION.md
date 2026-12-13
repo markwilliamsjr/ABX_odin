@@ -1,12 +1,18 @@
 # Current Session
 
-Last updated: 2026-12-08
+Last updated: 2026-12-12
 
 ## Now
 
 Phase 3A.1 (wave cadence and difficulty ramp), in `src/level.odin` and
 `src/game.odin`. The 2026-12-06/07 passes settled the handoff and pressure
 model. Steps 1–4 are in the tree (step 4 is commit `f2f311b`); steps 5–7 remain.
+
+Step 5 was partially scaffolded in the working tree on 2026-12-11
+(`BorrowedSlot`, `borrowed`, `borrowed_count`, `formation_params`,
+`handoff_started`, a stub `wave_activate`, and the `generate_formation` call
+removed). That tree did not compile and did not generate formations; it was
+restored on 2026-12-12 and step 5 restarts from slices.
 
 The settled model:
 
@@ -37,10 +43,8 @@ Finish the revised 3A.1 plan
 2. Step 6: fake-out lull and telegraph before a replace wave that follows fill.
 3. Step 7: with a deterministic kill driver, record the share table, mode mix,
    `fill_permille`, spawn timestamps, and average alive for levels 1–12, then
-   run the same-seed replay. `odin check src -vet` is already clean.
-
-Discrepancy to reconcile: the plan file does not mark step 4 as landed and this
-file previously said steps 1–3; the code and commit `f2f311b` say 1–4.
+   run the same-seed replay. `odin check src -vet` was clean at `f2f311b`; the
+   2026-12-11 working tree broke the build and has been restored.
 
 ## Open issues
 
@@ -62,6 +66,8 @@ file previously said steps 1–3; the code and commit `f2f311b` say 1–4.
 
 ## Recently landed
 
+- 2026-12-11: `BacteriaSpawnParams` and `BacteriaCold` gain
+  `formation_regions`/`formation_slots` scaffolding (`7346ad5`).
 - 2026-12-07: seeded fill/replace handoff (3A.1 step 4, `f2f311b`).
 - 2026-12-07: pressure metric revised, flee gated to the last wave, weighted
   wave count per level.

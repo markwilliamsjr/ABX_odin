@@ -1,6 +1,6 @@
 # Roadmap 3B — Scrolling layered background
 
-Status: active
+Status: planned — not started; follows Phase 3A
 Roadmap: ROADMAP.org 3B
 Decisions: DECISIONS.md "Background composition", "Determinism", "Seeding"
 Session: SESSION.md

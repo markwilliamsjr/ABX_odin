@@ -58,7 +58,7 @@ Decide each before writing the code that depends on it.
       healing redirected to shield at a reduced rate, PoE-style HUD overlay. See
       [[file:DECISIONS.md::Regenerative shield][Regenerative shield]].
 
-** Phase 1 — Level and wave lifecycle (current)
+** Phase 1 — Level and wave lifecycle
 
 Finish level advancement and transition, plus the minimum needed to observe it.
 
@@ -258,7 +258,7 @@ Vsync is the normal pacer; the limiter exists only for the no-vsync path.
 - [x] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
 
-*** Phase 3A — Wave cadence and formations
+*** Phase 3A — Wave cadence and formations (current)
 
 Inserted after Phase 3 (frame pacing) and before Phase 6 (enemy behavior) and
 Phase 7 (skill tree). Cadence is tuned against tick-driven decisions and the
