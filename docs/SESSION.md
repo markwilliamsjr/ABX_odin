@@ -1,27 +1,24 @@
 # Current Session
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 ## Now
 
-Phase 3A.1 (wave cadence and difficulty ramp), in `src/level.odin` and
-`src/game.odin`. The 2026-12-06/07 passes settled the handoff and pressure
-model. Steps 1–4 are in the tree (step 4 is commit `f2f311b`); steps 5–7 remain.
+Phase 3A (wave cadence and formations). 3A.1 steps 1–6 are implemented; step 7
+(runtime verification) is parked. 3A.2 (real formation layouts) is implemented
+and awaits a visual pass.
 
-Step 5 was partially scaffolded in the working tree on 2026-12-11
-(`BorrowedSlot`, `borrowed`, `borrowed_count`, `formation_params`,
-`handoff_started`, a stub `wave_activate`, and the `generate_formation` call
-removed). That tree did not compile and did not generate formations; it was
-restored on 2026-12-12 and step 5 restarts from slices.
-
-The settled model:
+The settled 3A.1 model:
 
 - Each wave draws a handoff mode from its seed. `.Fill` starts while the
-  previous wave is alive, once `live * 1000 <= prev.spawn_count *
-  fill_permille` and the previous wave is `spawn_finished`; `.Replace` waits
-  for full resolution. Early blocks are mostly fill, and the mix shifts later.
-- `fill_permille` falls across level blocks and carries a seeded per-wave
-  variance.
+  previous wave is alive, once `free * 1000 >= arriving.enemy_count *
+  arriving.seat_permille` (vacated slots) and the previous wave is
+  `spawn_finished`; `.Replace` waits for full resolution. Early blocks are
+  mostly fill, and the mix shifts later.
+- `seat_permille` is the fraction of the arriving wave that must be seatable.
+  It falls across level blocks and carries a seeded per-wave variance, so early
+  blocks wait for near-complete seating and later blocks admit partial refills
+  (mini waves).
 - Difficulty is a peak floor of five, a non-decreasing `3 + level*2` budget,
   and non-decreasing average occupancy. Peak is a rhythm knob, not a
   guarantee; deliberate lulls are exempt.
@@ -31,20 +28,26 @@ The settled model:
   once at activation. They use their own entry point, shrink when oversized,
   and move the remainder to the nearest unspawned wave. Formation generation
   is deferred to activation.
+- A `.Replace` after a fill may fake out: a seeded block-scaled chance of a
+  short lull plus a red screen-edge telegraph, armed by a fill and disarmed
+  when it fires. Rare early, common late.
+- Formation kind is a seeded per-wave draw from a block-ramped weight table
+  (line stays the plurality; each block unlocks a silhouette): line, V,
+  semicircle, circle, grid, staggered, sine. `--formation` forces one for
+  testing.
 - Only the last wave can flee, so a fill trigger and a flee cannot collide.
 
 ## Next step
 
-Finish the revised 3A.1 plan
-(`docs/plans/3A.1-wave-cadence-and-difficulty.md`):
-
-1. Step 5: literal gap filling with one-shot shrink and redistribute, and
-   deferred formation generation.
-2. Step 6: fake-out lull and telegraph before a replace wave that follows fill.
-3. Step 7: with a deterministic kill driver, record the share table, mode mix,
-   `fill_permille`, spawn timestamps, and average alive for levels 1–12, then
-   run the same-seed replay. `odin check src -vet` was clean at `f2f311b`; the
-   2026-12-11 working tree broke the build and has been restored.
+1. Runtime pass on 3A.1 steps 5–6 and the 3A.2 formations (parked). The
+   temporary kill/avg-alive instrumentation is saved at
+   `/tmp/3a1-step7-instrumentation.patch`; re-apply it, record the share table,
+   mode mix, `seat_permille`, spawn timestamps, and average alive for levels
+   1–12, run the same-seed replay, then revert it.
+2. Archive the 3A.1 plan with its Outcome and tick its roadmap box once step 7
+   is recorded.
+3. Visual pass on the seven formations (`--formation` per layout), then tick
+   3A.2.
 
 ## Open issues
 
@@ -53,19 +56,37 @@ Finish the revised 3A.1 plan
 - `dive_delay` is never assigned in `level_to_params`, so `dive_delay_ticks` is
   0 and the first dive shares the formation tick. Dive scheduling is also
   motion-coupled through `max_simult_divers`; Phase 6 owns dive behavior.
-- `wave_init` writes `region_enemy_count[i] = result.placed` for every region,
-  i.e. the full total into each. Correct while `compute_formation_bounds`
+- `wave_activate` writes `region_enemy_count[i] = result.placed` for every
+  region, i.e. the full total into each. Correct while `compute_formation_bounds`
   returns 1; wrong when it returns more.
-- `wave_init` assigns `spawn_region = 0` twice.
+- `wave_activate` also writes borrowed fill slots into `formation_positions[0]`
+  regardless of the borrowed region; same one-region caveat as
+  `region_enemy_count`.
+- Fill shrink clamps a target wave to `MAX_ENEMIES` and drops any overflow; the
+  budget-vs-pool relationship is a later-level tuning question.
 - `LEVEL_TRANSITION_TICKS` is a temporary five-second hold, and the transition
   has no fade-in on the new level.
-- `RenderSetVSync` is not declared in the vendored SDL2 bindings; Phase 5 needs
-  a local declaration.
 - Deferred runtime checks: the full-pool spawn-failure path, and a phase kill
   during the flee animation (Phase 6).
 
 ## Recently landed
 
+- 2026-12-14: Staph 8-frame sheet; direction-aware animation (reverse when
+  moving left, hold when stationary, faster during the burst); shared entry
+  staging (approach, pause 10px inside the entry edge, snap straight to the
+  formation slot) for both entering and returning. Dive numbers still open.
+- 2026-12-14: 3A.2 formations: V, semicircle, circle, grid, staggered, and sine
+  generators; seeded block-ramped formation picker; `--formation` override.
+  Runtime verification pending.
+- 2026-12-14: debug CLI overrides for testing the handoff: `--waves`,
+  `--mode`, `--seat`, `--fakeout`, `--lull`. They can exceed the level budget,
+  and the fakeout override bypasses the fill-armed gate.
+- 2026-12-14: 3A.1 steps 5–6: deferred formation generation, literal slot fill
+  with shrink/redistribute, seat-based fill trigger, and the seeded fake-out
+  lull plus telegraph. Runtime verification pending.
+- 2026-12-14: fill trigger re-anchored to the arriving wave; `fill_permille`
+  renamed `seat_permille`. Early blocks wait for near-complete seating, later
+  blocks admit partial refills.
 - 2026-12-11: `BacteriaSpawnParams` and `BacteriaCold` gain
   `formation_regions`/`formation_slots` scaffolding (`7346ad5`).
 - 2026-12-07: seeded fill/replace handoff (3A.1 step 4, `f2f311b`).

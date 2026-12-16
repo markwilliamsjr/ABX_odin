@@ -132,8 +132,10 @@ because a one- or two-enemy wave makes the flee threshold meaningless.
   apart.
 - Per-wave size stays at or above 5; level length carries most of the growth.
   The older 3–6 range was from the floor-3 era.
-- The `MAX_ENEMIES` clamp is defensive: `3 + level*2` exceeds 50 from level 24,
-  but only split shares are indexed.
+- The `MAX_ENEMIES` clamp is defensive: `3 + level*2` exceeds 50 from level 24.
+  Shares are clamped at the split; fill redistribution also clamps the target
+  wave and drops any overflow, which the shortfall log explains. The budget
+  formula is a first pass and may need tuning by feel for later levels.
 - The threshold stays scale-free (per-mille destroyed) despite coarse
   small-wave fractions.
 - The jitter band is ±1; it was ±3 when shares were assumed to be 5–43.
@@ -287,15 +289,18 @@ the previous wave:
 
 - **`.Replace`:** starts only after the previous wave fully resolves.
 - **`.Fill`:** starts while the previous wave is alive, once
-  `live * 1000 <= previous.spawn_count * fill_permille`, gated on the previous
-  wave's `spawn_finished`.
+  `free * 1000 >= arriving.enemy_count * arriving.seat_permille`, gated on the
+  previous wave's `spawn_finished`, where `free` is the previous wave's vacated
+  slots (`resolved` = destroyed + fled).
 
 Wave 0's mode is drawn for seeding consistency but ignored. Both modes start
 from the same budget share; the level budget is unchanged. A shrunk fill wave's
-remainder moves to another wave. `fill_permille` falls across level blocks with
-seeded per-wave variance. Mode is a per-wave seeded draw with a block-varying
-probability: early blocks mostly fill, later blocks mixed. The final wave is
-seeded like every other wave.
+remainder moves to another wave. `seat_permille` is the fraction of the arriving
+wave that must be seatable before it starts; it falls across level blocks with
+seeded per-wave variance, so early blocks wait for near-complete seating and
+later blocks admit partial refills. Mode is a per-wave seeded draw with a
+block-varying probability: early blocks mostly fill, later blocks mixed. The
+final wave is seeded like every other wave.
 
 Fill waves fill literal gaps: slots vacated by the previous wave's dead
 members, snapshotted by stored formation-slot index at activation and not
@@ -307,16 +312,18 @@ destination.
 
 Formation generation is deferred from `level_init` to a wave's first
 activation, after redistribution. A `.Replace` wave after a run of `.Fill`
-waves is the fake-out beat, optionally preceded by a short lull and telegraph.
-A wave still ends only when its own members resolve.
+waves is the fake-out beat: it may get a short lull and telegraph, decided by a
+seeded block-scaled probability (rare early, common late). The beat is armed by
+a fill and disarmed when it fires. A wave still ends only when its own members
+resolve.
 
 **Reason.** The player wants sustained pressure rather than a burst and a
 pause. Literal gap filling avoids two bacteria at one position. Falling
-`fill_permille` means early fills trigger sooner with fewer free slots, while
-later fills wait for larger bursts. Replace waves give a distinct rhythm and
-the fake-out. Seeding keeps generation deterministic and the finale
-unpredictable. One budget share preserves the count invariant, and moving the
-remainder keeps the level total exact.
+`seat_permille` makes early blocks wait until the arriving wave can almost fully
+seat, while later blocks admit smaller partial refills that keep pressure up.
+Replace waves give a distinct rhythm and the fake-out. Seeding keeps generation
+deterministic and the finale unpredictable. One budget share preserves the
+count invariant, and moving the remainder keeps the level total exact.
 
 **Consequences.**
 - `wave_index` alone no longer says what is active; the bounded active window
@@ -333,16 +340,16 @@ remainder keeps the level total exact.
   from the wave seed.
 - Shrink and redistribute make composition depend on player kills; decisions
   stay deterministic given state.
-- The mode and `fill_permille` use `(wave_seed, .Handoff, 0)` and `(…, 1)`.
+- The mode and `seat_permille` use `(wave_seed, .Handoff, 0)` and `(…, 1)`; the
+  fake-out roll uses `(…, 2)`.
 - The lull and telegraph are presentation; they must not become a general
   between-wave pause, and the flee animation must not gate a fill spawn.
 - The finale is probabilistic, not guaranteed.
 - Only the last wave flees, so a mid-level fill wave resolves by destruction.
 - Resolution, the roster tick, and level end are unchanged.
 
-Open: the exact `fill_permille` table and spread, mode probabilities, and lull
-duration are tuning (`TUNING.md`); the fake-out scope (replace-after-fill or
-every replace) is undecided.
+Open: the exact `seat_permille` table and spread, mode probabilities, fake-out
+probability, lull duration, and the intensity rule are tuning (`TUNING.md`).
 
 ## Fleeing and returning
 
@@ -709,7 +716,7 @@ needs no accumulated state and keeps the invariant checkable locally.
 - `.Level` below the root is reused for per-level draws with small numbers.
 - `master_seed` lives on `World`, not `Game`; selection happens once in
   `game_init`, before `world_init`.
-- The ten triples in a run:
+- The twelve triples in a run:
   - `(master_seed, .Level, level_number)` → level seed
   - `(level_seed, .Level, 0)` → wave count
   - `(level_seed, .Wave, i)` → wave seed
@@ -719,7 +726,9 @@ needs no accumulated state and keeps the invariant checkable locally.
   - `(wave_seed, .Wave, 1 + spawn_index)` → fresh-spawn species
   - `(wave_seed, .Buff, slot_index)` → buff for a fleeing slot
   - `(wave_seed, .Handoff, 0)` → handoff mode
-  - `(wave_seed, .Handoff, 1)` → fill threshold
+  - `(wave_seed, .Handoff, 1)` → seat fraction
+  - `(wave_seed, .Handoff, 2)` → fake-out roll
+  - `(wave_seed, .Formation, 0)` → formation kind and layout params
 - The species triple is re-derived on a failed spawn retry. `derive_seed` is
   pure, so the retry gets the same species; the invariant is about purpose, not
   call count.

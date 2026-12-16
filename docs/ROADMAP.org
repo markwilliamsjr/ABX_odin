@@ -40,7 +40,7 @@ Decide each before writing the code that depends on it.
 - [ ] **Branding direction** — palette timing is resolved: Phase 3B uses a
       temporary palette and Phase 12 recolors the atlas. Still open: final
       palette, typography, and logo. Blocks Phase 12; not a gameplay dependency.
-      See ~docs/tmp/branding.md~.
+      See ~docs/ideas/branding.md~.
 - [X] **Roster expansion picks** — resolved: Clostridium and Klebsiella are the
       first Phase 6 expansion. Clostridium leaves an on-death spore hazard;
       Klebsiella has an armored protector aura. See the Phase 6 section.
@@ -285,8 +285,10 @@ cross-references in the other docs.
       telegraph (the fake-out). Only the last wave can flee. Details in the
       plan.
       Plan: [[file:plans/3A.1-wave-cadence-and-difficulty.md][3A.1 implementation steps]].
-- [ ] **3A.2 Real formation layouts** — implement V and semicircle in
-      ~generate_formation~; seed-pick a formation per wave.
+- [ ] **3A.2 Real formation layouts** — line, V, semicircle, circle, grid,
+      staggered, and sine in ~generate_formation~; seeded block-ramped
+      formation pick per wave (line stays the plurality). Implemented;
+      runtime verification pending.
 - [ ] **3A.3 Multiple formations per wave** — ~compute_formation_bounds~ returns
       N regions; per-region counts; entry points gated by level.
 - [ ] **3A.4 Position-based species placement** — front means closer to the
@@ -294,6 +296,9 @@ cross-references in the other docs.
       returners use the same score. Relational placement is Phase 6.
 - [ ] **3A.5 Dynamic feel** — seed-pick entry path types, raise simultaneous
       divers, and hand off motion work to Phase 6.
+- [ ] **Gate player firing until the first wave has fully spawned** — the
+      opening wave should finish spawning before the player can fire, so play
+      starts from a complete formation. Deferred from the Strep entry-ease work.
 
 - [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
@@ -349,7 +354,7 @@ command.
 *** 4A. Debug UI expansion
 
 Follows the Clay port. Future sections and actions land only when the underlying
-system exists. Source: ~docs/tmp/debug_ui.md~.
+system exists. Source: ~docs/ideas/debug_ui.md~.
 
 - [ ] Add player, enemy, and procedural-generation diagnostic sections.
 - [ ] Add collision and hitbox visualisation.
@@ -377,11 +382,10 @@ system exists. Source: ~docs/tmp/debug_ui.md~.
       values are the baseline; CLI flags override them for the current session
       only.
 - [ ] Write a menu change to the saved file immediately.
-- [ ] Toggle vsync at runtime via ~sdl.RenderSetVSync~ — the vendored bindings
-      do not declare it yet, so add a local foreign declaration when this lands.
-      On failure, set vsync
-      false for the session, fall back to the software limiter at the current
-      FPS target, show a notice, and do not persist the failure.
+- [ ] Toggle vsync at runtime via ~sdl.RenderSetVSync~ (declared in the vendored
+      SDL2 bindings as of Odin dev-2026-10). On failure, set vsync false for the
+      session, fall back to the software limiter at the current FPS target, show
+      a notice, and do not persist the failure.
 - [ ] Apply a new FPS target immediately and reset the deadline when it changes.
 - [ ] Keep ~--fps 0~ out of the menu; it is a testing value.
 
@@ -547,7 +551,7 @@ Development stays Linux-only. Releases are built natively on each OS.
 
 ** Phase 12 — Visual identity and presentation
 
-Settles the brand direction recorded in ~docs/tmp/branding.md~. None of this
+Settles the brand direction recorded in ~docs/ideas/branding.md~. None of this
 blocks gameplay; it starts once the playable identity is stable.
 
 - [ ] Settle the in-game palette and typography.
@@ -560,6 +564,95 @@ blocks gameplay; it starts once the playable identity is stable.
 
 - [ ] **Vet review.** Run ~odin check src -vet~ and resolve every finding before
       closing the phase. The phase is not verified while vet is dirty.
+
+** Art track
+
+Sprite and animation art, tracked separately from the code phases. Art never
+gates a phase and no phase waits on it. Each entry is one slice: one source
+file, one exported strip, and at most one ~BacteriaDefinition~ line. Sources
+live in ~assets/Drafts/~ as ~<species>.aseprite~ with a 10× GIF preview;
+exports live in ~assets/bacteria/<species>.png~.
+
+*** Style contract
+
+- Canvas size is per species and declared in ~BacteriaDefinition.width/height~.
+  It is one frame, not the sheet; sheet width is ~frame_count × width~.
+- Height stays 16; width varies (16, 24, or 32). The playfield, formation rows,
+  and entry paths are tuned around a 16px vertical footprint.
+- Two opaque colours plus transparency per species: a dark contour/underside
+  tone and a light body tone. No black, white, anti-aliasing, or extra shades.
+- 1px contour; flagella are 1px.
+- Frames run left to right; frame 0 is idle.
+- Motion is rearrangement of cells, not scaling.
+- Hue is species identity, not Gram stain.
+- Hitbox is independent of art: ~hb_width~/~hb_height~ stay 16×16 until
+  gameplay tuning, and ~offset_x~/~offset_y~ centre it inside a wider sprite.
+- Silhouette carries identity; hue reinforces it.
+
+*** Palette slots
+
+Identity hues, light tone first. The two landed pairs are fixed; the rest are
+first-pass slots to test at 1× when the species enters the game.
+
+| Species       | Light     | Dark      | Status               |
+|---------------+-----------+-----------+----------------------|
+| Strep         | #793A80   | #403353   | Landed               |
+| Staph         | #1EBC73   | #239063   | Landed; frames held  |
+| E. coli       | #3C78C8   | #1F3F6E   | Slot                 |
+| Pseudomonas   | #37B6C4   | #1B4A52   | Slot                 |
+| Clostridium   | #C74A3A   | #5A2320   | Slot                 |
+| Klebsiella    | #C9A93A   | #5A521A   | Slot                 |
+| Salmonella    | #D08A35   | #5C3A1A   | Slot                 |
+| Helicobacter  | #C24AA0   | #5A1F4A   | Slot                 |
+| Vibrio        | #8CC24A   | #3F5A1A   | Slot                 |
+| Bacillus      | #9AA84A   | #474F1A   | Slot                 |
+| Neisseria     | #D05A78   | #5C2433   | Slot                 |
+| Enterococcus  | #7A6AD0   | #3B2A5C   | Slot                 |
+| Borrelia      | #A83A66   | #4A1F33   | Slot                 |
+| Mycobacterium | #D04A5A   | #5C1F1F   | Slot                 |
+| Chlamydia     | #6FA0B8   | #2E3F4A   | Slot                 |
+
+*** Roster art
+
+Microscope morphology informs the motif; the hue is identity. The table is a
+reservation, not a work queue: draw a species when it is playable or about to
+be.
+
+| Species       | Microscope morphology                  | Motif                                   | Frames | Canvas | Status        |
+|---------------+----------------------------------------+-----------------------------------------+--------+--------+---------------|
+| Strep         | Cocci in chains                        | Four-sphere diagonal chain              | 16     | 16×16  | Landed        |
+| Staph         | Cocci in grape clusters                | Six-sphere cluster                      | 8      | 16×16  | Frames held   |
+| E. coli       | Straight rod, peritrichous flagella     | 8×4 rod + two flagella                  | 8      | 24×16  | Missing art   |
+| Pseudomonas   | Curved rod, polar flagellum             | 9×4 curved rod + one flagellum          | 8      | 24×16  | Missing art   |
+| Clostridium   | Rod with terminal spore (drumstick)     | 9×5 rod, bulbous end; separate spore     | 4      | 24×16  | Phase 6       |
+| Klebsiella    | Plump rod with capsule                 | 8×4 rod inside a 1px halo               | 4      | 24×16  | Phase 6       |
+| Salmonella    | Rod, peritrichous flagella              | Longer 9×3 rod + three flagella         | 8      | 24×16  | Candidate     |
+| Vibrio        | Comma-shaped rod, single flagellum      | 6×5 comma + one flagellum               | 8      | 24×16  | Candidate     |
+| Helicobacter  | Helical rod, polar flagella            | 10×5 S-curve + two flagella             | 8      | 24×16  | Candidate     |
+| Neisseria     | Diplococci (kidney-bean pairs)          | Two 4×4 beans touching                  | 4      | 16×16  | Candidate     |
+| Enterococcus  | Cocci in pairs / short chains          | Two-sphere pair                         | 4      | 16×16  | Candidate     |
+| Bacillus      | Large rod, central spore, chains       | 10×4 rod + bright central oval          | 4      | 24×16  | Candidate     |
+| Borrelia      | Spirochete helix                       | 2px S-coil, ~12×8                       | 8      | 32×16  | Candidate     |
+| Mycobacterium | Slender beaded rod, clumps             | 10×2 thin rod with 2–3 beads             | 4      | 24×16  | Candidate     |
+| Chlamydia     | Two stages: elementary → reticulate     | 4×4 dense coccus → 6×6 dividing blob    | 16     | 16×16  | Candidate     |
+
+*** Slice order
+
+- [ ] E. coli at 24×16, 8 frames. First test of 1px flagella at the new width.
+- [ ] Pseudomonas at 24×16, 8 frames.
+- [ ] Clostridium at 24×16 plus a separate spore hazard sprite.
+- [ ] Klebsiella at 24×16 plus a capsule halo.
+- [ ] Tier 2 when a gameplay role earns it: Vibrio, Neisseria, Salmonella,
+      Enterococcus, Bacillus, Helicobacter.
+- [ ] Tier 3 when an elite or boss needs it: Borrelia, Mycobacterium,
+      Chlamydia.
+
+*** Deferred art
+
+- [ ] Flee visual: one code-level tint or pale treatment, not per-species art.
+- [ ] Buff tells for Hardy, Resistant, Biofilm, and Frenzied: an overlay or rim,
+      as its own art track.
+- [ ] Staph frame wiring: owned by the Staph sheet rework, not this track.
 
 ** Deferred and exploratory
 

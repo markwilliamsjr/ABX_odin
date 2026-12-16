@@ -23,7 +23,12 @@ Where column means a starting proposal is recorded but not yet in code.
 | `ASSUMED_MIN_ENEMIES_PER_WAVE` | 5 | `src/game.odin` |
 | `WAVE_ACTIVE_AHEAD` | 1 | `src/game.odin` |
 | Count jitter | 0 in block 0, ±1 from block 1 | `src/level.odin` |
+| Level enemy budget | `3 + level*2` | `src/procedural.odin` |
 | `ONE_WAVE_PERMILLE` | 700 at level 4, falling to a 50 floor at 24+ (levels 1–3 are 1000 but never read) | `src/level.odin` |
+
+The level budget is the main difficulty ramp and exceeds `MAX_ENEMIES` (50) from
+level 24; fill redistribution clamps the target wave and drops any overflow. The
+formula is a first pass and may need adjusting by feel for later levels.
 
 ## Flee threshold
 
@@ -49,9 +54,43 @@ Where column means a starting proposal is recorded but not yet in code.
 | Constant | Current | Where |
 |---|---|---|
 | `MODE_FILL_PERMILLE` | 1000, 800, 650, 500, 400 for blocks 0–4 | `src/level.odin` |
-| `FILL_BASE_PERMILLE` | 800, 725, 650, 575, 500 for blocks 0–4 | `src/level.odin` |
+| `SEAT_BASE_PERMILLE` | 900, 725, 650, 575, 500 for blocks 0–4; fraction of the arriving wave that must be seatable | `src/level.odin` |
 | Fill threshold spread | ±100, clamped to 300–950 | `src/level.odin` |
-| Fake-out lull duration | undecided | docs |
+| `FAKEOUT_PERMILLE` | 10, 150, 250, 400, 500 for blocks 0–4 | `src/level.odin` |
+| `FAKEOUT_LULL_TICKS` | 20, 30, 40, 50, 60 (max 1 s) for blocks 0–4 | `src/level.odin` |
+
+The fake-out intensity rule (at least one fill since the last fake-out) is a
+first pass and needs testing; the probability and lull tables are tuned by feel.
+
+## Formations
+
+| Constant | Current | Where |
+|---|---|---|
+| `FORMATION_WEIGHTS` | per block 0–4 (Line/V/Semi/Circle/Grid/Stag/Sine): 900/100/0/0/0/0/0, 700/150/150/0/0/0/0, 550/150/150/150/0/0/0, 450/130/130/130/80/80/0, 400/110/110/110/90/90/90 | `src/level.odin` |
+| `FORMATION_SPACING_GAP` | 4 logical px added to the widest unlocked sprite; open tuning | `src/enemy.odin` |
+| Semicircle/circle radius fraction | seeded 0.6–1.0 | `src/level.odin` |
+| Sine amplitude fraction / frequency | seeded 0.5–1.0 / 1.0–2.0 | `src/level.odin` |
+
+Formation spacing is derived per wave: the widest `width`/`height` among the
+unlocked species plus `FORMATION_SPACING_GAP`. The gap is an open tuning number;
+4 is a first pass. Curved formations cap by arc length or circumference, so
+high-count waves can log a spawn shortfall until multi-ring/multi-region work.
+
+First pass; change during testing. Line stays the plurality and each block
+unlocks a silhouette.
+
+## Bacteria behavior
+
+| Constant | Current | Where |
+|---|---|---|
+| Staph frame duration | 1/16 s per frame, 8 frames | `src/enemy.odin` (`BACTERIA_DEFS.Staph`) |
+| `STAPH_ENTRY_EDGE_GAP` | 10 logical px from the entry screen edge | `src/enemy.odin` |
+| `STAPH_ENTRY_PAUSE` | 0.5 s | `src/enemy.odin` |
+| `STAPH_BURST_ANIM_MULT` | 2.0x frame rate during the burst | `src/enemy.odin` |
+| `STAPH_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
+| `STAPH_IDLE_PINGPONG_FRAMES` | 4 frames of jitter either side of the holding frame | `src/enemy.odin` |
+| `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
+| `STAPH_DIVE_ANGLE_RATE` | 12.0 (short ease; higher snaps faster) | `src/enemy.odin` |
 
 ## Combat and survival
 

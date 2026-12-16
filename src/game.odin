@@ -140,6 +140,15 @@ world_init :: proc(game: ^Game) {
 		game.world.state = .Menu
 	}
 	game.world.player = player_init(SCREEN_WIDTH, SCREEN_HEIGHT)
+	game.world.level.overrides = WaveOverrides {
+		waves         = game.config.waves,
+		mode          = game.config.mode,
+		seat          = game.config.seat,
+		fakeout       = game.config.fakeout,
+		lull          = game.config.lull,
+		formation     = game.config.formation,
+		formation_set = game.config.formation_set,
+	}
 	level_init(&game.world.level, game.world.master_seed, game.config.level)
 	game.world.transition.duration = LEVEL_TRANSITION_TICKS
 }
@@ -199,14 +208,15 @@ world_update :: proc(
 					switch follower.handoff_mode {
 					case .Fill:
 						if !prev.spawn_finished || prev.spawn_count == 0 do continue
-						live := prev.spawn_count - wave_resolved(prev)
-						if live * 1000 > prev.spawn_count * follower.fill_permille do continue
+						free := wave_resolved(prev)
+						if free * 1000 < follower.enemy_count * follower.seat_permille do continue
 					case .Replace:
 						continue
 					}
 				}
 				w := &level.wave[i]
 
+				wave_activate(level, i)
 				wave_update(
 					w,
 					&level.bacteria,
@@ -296,6 +306,7 @@ collision_update :: proc(bullet: ^Bullets, level: ^Level) {
 					hot.active = false
 					cold.wave_index = OWNER_NONE
 					if owner >= 0 && owner < level.wave_count {
+						level.wave[owner].slot_alive[cold.formation_regions][cold.formation_slots] = false
 						level.wave[owner].destroyed_count += 1
 						wave := level.wave[owner]
 						fmt.printfln(
@@ -499,6 +510,32 @@ render_world :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer) {
 	render_player(world, assets, renderer)
 	render_bullets(world, assets, renderer)
 	render_bacteria(world, assets, renderer)
+	render_fakeout_telegraph(world, renderer)
+}
+
+render_fakeout_telegraph :: proc(world: ^World, renderer: ^sdl.Renderer) {
+	for i in 0 ..< world.level.wave_count {
+		remaining := world.level.wave[i].telegraph_ticks
+		if remaining <= 0 do continue
+
+		blink := (remaining / 8) % 2
+		alpha := u8(150 + 105 * blink)
+		// Resurrect 64 red: #e83b3b
+		sdl.SetRenderDrawBlendMode(renderer, .BLEND)
+		sdl.SetRenderDrawColor(renderer, 232, 59, 59, alpha)
+
+		thickness := i32(8)
+		edges := [4]sdl.Rect {
+			{0, 0, SCREEN_WIDTH, thickness},
+			{0, SCREEN_HEIGHT - thickness, SCREEN_WIDTH, thickness},
+			{0, 0, thickness, SCREEN_HEIGHT},
+			{SCREEN_WIDTH - thickness, 0, thickness, SCREEN_HEIGHT},
+		}
+		for e in 0 ..< 4 {
+			rect := edges[e]
+			sdl.RenderFillRect(renderer, &rect)
+		}
+	}
 }
 
 render_menu :: proc(game: ^Game, renderer: ^sdl.Renderer) {

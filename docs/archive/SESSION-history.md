@@ -5,6 +5,17 @@ It is history, not current context: the working file is `../SESSION.md`.
 Sections are in the order the file accumulated them (mostly newest first,
 with older October material in the middle).
 
+## Moved out 2026-12-14 (step 5 scaffold note)
+
+> Step 5 was partially scaffolded in the working tree on 2026-12-11
+> (`BorrowedSlot`, `borrowed`, `borrowed_count`, `formation_params`,
+> `handoff_started`, a stub `wave_activate`, and the `generate_formation` call
+> removed). That tree did not compile and did not generate formations; it was
+> restored on 2026-12-12 and step 5 restarts from slices.
+
+Superseded: step 5 was implemented in slices on 2026-12-14 and awaits runtime
+verification.
+
 # Current Session
 
 ## Date

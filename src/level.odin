@@ -11,7 +11,9 @@ import sdl "vendor:sdl2"
 ENTRY_POINT_COUNT :: 15
 FLEE_THRESHOLD_PER_BUFF :: 50
 MODE_FILL_PERMILLE :: [5]int{1000, 800, 650, 500, 400}
-FILL_BASE_PERMILLE :: [5]int{800, 725, 650, 575, 500}
+SEAT_BASE_PERMILLE :: [5]int{900, 725, 650, 575, 500}
+FAKEOUT_PERMILLE :: [5]int{10, 150, 250, 400, 500}
+FAKEOUT_LULL_TICKS :: [5]int{20, 30, 40, 50, 60} // max 1 second
 ENTRY_POINTS := [ENTRY_POINT_COUNT]sdl.FPoint {
 	// Top Edge
 	{f32(SCREEN_WIDTH) * 0.1, -50},
@@ -79,7 +81,20 @@ Wave :: struct {
 	diver_selection_rule:                                                                   DiverSelectionRule,
 	destroyed_count, fled_count, index, region_count:                                       int,
 	handoff_mode:                                                                           HandoffMode,
-	fill_permille:                                                                          int,
+	seat_permille:                                                                          int,
+	telegraph_ticks:                                                                        int,
+	handoff_started:                                                                        bool,
+	formation_params:                                                                       FormationParams,
+	formation_bounds:                                                                       FormationBounds,
+	borrowed_count:                                                                         int,
+	borrowed:                                                                               [MAX_ENEMIES]BorrowedSlot,
+	// Slot was spawned and its owner is still in play. Cleared on kill and flee.
+	slot_alive:                                                                             [MAX_REGIONS][MAX_ENEMIES]bool,
+}
+
+BorrowedSlot :: struct {
+	region, index: int,
+	position:      sdl.FPoint,
 }
 
 Level :: struct {
@@ -87,6 +102,18 @@ Level :: struct {
 	bacteria:                             Bacteria,
 	wave_count, level_number, wave_index: int,
 	level_end, flee_prohibited:           bool,
+	fakeout_armed:                        bool,
+	overrides:                            WaveOverrides,
+}
+
+WaveOverrides :: struct {
+	waves:         int,
+	mode:          ModeOverride,
+	seat:          int,
+	fakeout:       int,
+	lull:          int,
+	formation:     FormationKind,
+	formation_set: bool,
 }
 
 HandoffMode :: enum {
@@ -122,6 +149,8 @@ wave_init :: proc(
 	wave.formation_complete = false
 	wave.spawn_finished = false
 	wave.flee_phase_active = false
+	wave.handoff_started = false
+	wave.telegraph_ticks = 0
 
 	entry_rng_state := rand.create(derive_seed(wave_seed, .Entry, 0))
 	entry_rng := runtime.default_random_generator(&entry_rng_state)
@@ -139,9 +168,9 @@ wave_init :: proc(
 	handoff_rng := runtime.default_random_generator(&handoff_rng_state)
 	wave.handoff_mode = handoff_mode_picker(wave.level, handoff_rng)
 
-	fill_rng_state := rand.create(derive_seed(wave_seed, .Handoff, 1))
-	fill_rng := runtime.default_random_generator(&fill_rng_state)
-	wave.fill_permille = fill_permille_picker(wave.level, fill_rng)
+	seat_rng_state := rand.create(derive_seed(wave_seed, .Handoff, 1))
+	seat_rng := runtime.default_random_generator(&seat_rng_state)
+	wave.seat_permille = seat_permille_picker(wave.level, seat_rng)
 
 	region_size, region_count := compute_formation_bounds(wp)
 	wave.region_count = region_count
@@ -165,17 +194,10 @@ wave_init :: proc(
 		// TODO added fall back
 	}
 
-	base := BasicGenerationParams {
-		bounds      = region_size[0],
-		min_spacing = 5.0,
-		count       = enemy_count,
-		positions   = &wave.formation_positions[0],
-	}
-	result := generate_formation(&base, wp.formation_params)
+	wave.formation_bounds = region_size[0]
 
 	for i in 0 ..< region_count {
 		wave.region_start[i] = entry_point_result.start_points[i]
-		wave.region_enemy_count[i] = result.placed
 	}
 
 	wave.path = wp.path_type
@@ -201,9 +223,13 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 	wave_rng := runtime.default_random_generator(&wave_rng_state)
 	cap := clamp(level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE, 1, MAX_WAVES)
 	level.wave_count = wave_count_picker(level.level_number, cap, wave_rng)
+	if level.overrides.waves > 0 {
+		level.wave_count = clamp(level.overrides.waves, 1, MAX_WAVES)
+	}
 	level.wave_index = 0
 	level.level_end = false
 	level.flee_prohibited = false
+	level.fakeout_armed = false
 
 	base := level_params.enemy_budget / level.wave_count
 	extra := level_params.enemy_budget % level.wave_count
@@ -244,9 +270,131 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 			i,
 			level.flee_prohibited,
 		)
+		if level.overrides.mode != .None {
+			level.wave[i].handoff_mode =
+				.Fill if level.overrides.mode == .Fill else .Replace
+		}
+		if level.overrides.seat >= 0 {
+			level.wave[i].seat_permille = level.overrides.seat
+		}
 		level.wave[i].is_last_wave = i == level.wave_count - 1
 	}
 
+}
+
+wave_activate :: proc(level: ^Level, index: int) {
+	wave := &level.wave[index]
+	if wave.handoff_started do return
+	wave.handoff_started = true
+
+	if wave.handoff_mode == .Fill {
+		level.fakeout_armed = true
+	}
+
+	if wave.handoff_mode == .Replace && (level.fakeout_armed || level.overrides.fakeout >= 0) {
+		block := min((wave.level - 1) / 5, 4)
+		fakeout := FAKEOUT_PERMILLE
+		lulls := FAKEOUT_LULL_TICKS
+		chance := fakeout[block]
+		lull := lulls[block]
+		if level.overrides.fakeout >= 0 do chance = level.overrides.fakeout
+		if level.overrides.lull >= 0 do lull = level.overrides.lull
+		rng_state := rand.create(derive_seed(wave.seed, .Handoff, 2))
+		rng := runtime.default_random_generator(&rng_state)
+		if rand.int_range(0, 1000, rng) < chance {
+			wave.spawn_start_delay_ticks = lull
+			wave.telegraph_ticks = lull
+			level.fakeout_armed = false
+			fmt.printfln("[wave %v] fake-out: lull=%v", wave.index, lull)
+		}
+	}
+
+	if wave.handoff_mode == .Fill && index > 0 {
+		prev := &level.wave[index - 1]
+		linear := 0
+		for r in 0 ..< prev.region_count {
+			for s in 0 ..< prev.region_enemy_count[r] {
+				if linear < prev.spawn_count && !prev.slot_alive[r][s] {
+					wave.borrowed[wave.borrowed_count] = {
+						region   = r,
+						index    = s,
+						position = prev.formation_positions[r][s],
+					}
+					wave.borrowed_count += 1
+				}
+				linear += 1
+			}
+		}
+	}
+
+	if wave.handoff_mode == .Fill &&
+	   index > 0 &&
+	   wave.borrowed_count > 0 &&
+	   wave.borrowed_count < wave.enemy_count {
+		if target := next_unspawned_wave(level, index); target != -1 {
+			from := wave.enemy_count
+			remainder := from - wave.borrowed_count
+			t := &level.wave[target]
+			moved := min(remainder, MAX_ENEMIES - t.enemy_count)
+			t.enemy_count += moved
+			wave.enemy_count = wave.borrowed_count
+			fmt.printfln(
+				"[wave %v] shrink: %v -> %v; moved %v/%v to wave %v (now %v)",
+				wave.index,
+				from,
+				wave.enemy_count,
+				moved,
+				remainder,
+				target,
+				t.enemy_count,
+			)
+		}
+	}
+
+	formation_rng_state := rand.create(derive_seed(wave.seed, .Formation, 0))
+	formation_rng := runtime.default_random_generator(&formation_rng_state)
+	if level.overrides.formation_set {
+		wave.formation_params = formation_params_for(level.overrides.formation, formation_rng)
+		fmt.printfln("[wave %v] formation forced=%v", wave.index, level.overrides.formation)
+	} else {
+		wave.formation_params = formation_params_picker(wave.level, wave.index, formation_rng)
+	}
+
+	base := BasicGenerationParams {
+		bounds      = wave.formation_bounds,
+		min_spacing = bacteria_formation_spacing(wave.species_unlocked),
+		count       = wave.enemy_count,
+		positions   = &wave.formation_positions[0],
+	}
+	result := generate_formation(&base, wave.formation_params)
+
+	for i in 0 ..< wave.region_count {
+		wave.region_enemy_count[i] = result.placed
+	}
+
+	if wave.handoff_mode == .Fill && wave.borrowed_count > 0 {
+		n := min(wave.borrowed_count, wave.enemy_count)
+		for i in 0 ..< n {
+			wave.formation_positions[0][i] = wave.borrowed[i].position
+		}
+		wave.region_enemy_count[0] = max(wave.region_enemy_count[0], n)
+	}
+
+	fmt.printfln(
+		"[wave %v] activate placed=%v borrowed=%v",
+		wave.index,
+		result.placed,
+		wave.borrowed_count,
+	)
+}
+
+next_unspawned_wave :: proc(level: ^Level, after: int) -> int {
+	for i in after + 1 ..< level.wave_count {
+		if !level.wave[i].handoff_started {
+			return i
+		}
+	}
+	return -1
 }
 
 // ---- Update ----
@@ -257,6 +405,9 @@ wave_update :: proc(
 	ticks_this_frame: int,
 	total_tick: u64,
 ) {
+	if wave.telegraph_ticks > 0 {
+		wave.telegraph_ticks = max(0, wave.telegraph_ticks - ticks_this_frame)
+	}
 	if !wave.spawn_finished {
 		wave.spawn_timer += ticks_this_frame
 		delay := wave.spawn_delay_ticks
@@ -306,6 +457,8 @@ wave_update :: proc(
 				path_data          = path_data,
 				formation_position = destination,
 				wave_index         = wave.index,
+				formation_regions  = wave.spawn_region,
+				formation_slots    = wave.spawn_index,
 				species            = species,
 				buffs              = buff,
 				buff_count         = buff_count,
@@ -314,6 +467,7 @@ wave_update :: proc(
 			if idx == -1 {
 				return
 			}
+			wave.slot_alive[wave.spawn_region][wave.spawn_index] = true
 			if due {
 				_, _ = return_roster_pop(roster)
 				fmt.printfln(
@@ -424,6 +578,8 @@ wave_flee_finish :: proc(
 		)
 		bacteria.hot[i].active = false
 		bacteria.cold[i].wave_index = OWNER_NONE
+		wave.slot_alive[bacteria.cold[i].formation_regions][bacteria.cold[i].formation_slots] =
+			false
 		wave.fled_count += 1
 	}
 	wave.flee_phase_active = false
@@ -533,6 +689,73 @@ threshold_picker :: proc(level: int, wave_rng: runtime.Random_Generator) -> int 
 	return int(clamp(base + spread, 500, 1000))
 }
 
+FormationKind :: enum {
+	Line,
+	V,
+	Semicircle,
+	Circle,
+	Grid,
+	Staggered,
+	Sine,
+}
+
+FORMATION_KIND_COUNT :: 7
+
+FORMATION_WEIGHTS :: [5][FORMATION_KIND_COUNT]int {
+	//  Line    V   Semi  Circle  Grid  Stag  Sine
+	{900, 100, 0, 0, 0, 0, 0}, // block 0
+	{700, 150, 150, 0, 0, 0, 0}, // block 1
+	{550, 150, 150, 150, 0, 0, 0}, // block 2
+	{450, 130, 130, 130, 80, 80, 0}, // block 3
+	{400, 110, 110, 110, 90, 90, 90}, // block 4+
+}
+
+formation_params_picker :: proc(
+	level, wave_index: int,
+	rng: runtime.Random_Generator,
+) -> FormationParams {
+	block := min((level - 1) / 5, 4)
+	weights := FORMATION_WEIGHTS
+	roll := rand.int_range(0, 1000, rng)
+	kind := FormationKind.Line
+	for w, i in weights[block] {
+		if roll < w {
+			kind = FormationKind(i)
+			break
+		}
+		roll -= w
+	}
+	fmt.printfln("[wave %v] formation=%v", wave_index, kind)
+
+	return formation_params_for(kind, rng)
+}
+
+formation_params_for :: proc(
+	kind: FormationKind,
+	rng: runtime.Random_Generator,
+) -> FormationParams {
+	switch kind {
+	case .Line:
+		return LineParams{max_per_row = -1, row_spacing_fraction = 1.0}
+	case .V:
+		return VParams{}
+	case .Semicircle:
+		return SemicircleParams{radius_fraction = f32(rand.int_range(600, 1001, rng)) / 1000}
+	case .Circle:
+		return CircleParams{radius_fraction = f32(rand.int_range(600, 1001, rng)) / 1000}
+	case .Grid:
+		return GridParams{row_spacing_fraction = 1.0}
+	case .Staggered:
+		return LineParams{max_per_row = -1, row_spacing_fraction = 1.0, stagger = true}
+	case .Sine:
+		return SineParams {
+			amplitude_fraction = f32(rand.int_range(500, 1001, rng)) / 1000,
+			frequency          = f32(rand.int_range(10, 21, rng)) / 10,
+		}
+	}
+	return LineParams{max_per_row = -1, row_spacing_fraction = 1.0}
+}
+
 wave_resolved :: proc(wave: ^Wave) -> int {
 	return wave.destroyed_count + wave.fled_count
 }
@@ -565,9 +788,9 @@ handoff_mode_picker :: proc(level: int, rng: runtime.Random_Generator) -> Handof
 	return .Replace
 }
 
-fill_permille_picker :: proc(level: int, rng: runtime.Random_Generator) -> int {
+seat_permille_picker :: proc(level: int, rng: runtime.Random_Generator) -> int {
 	block := min((level - 1) / 5, 4)
-	base := FILL_BASE_PERMILLE
+	base := SEAT_BASE_PERMILLE
 	spread := rand.int_range(-100, 101, rng)
 	return clamp(base[block] + spread, 300, 950)
 }

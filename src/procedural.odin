@@ -7,6 +7,8 @@ import sdl "vendor:sdl2"
 
 // ---- Constants ----
 MAX_SEGMENTS :: 4
+// A held bacterium must have finished its entry-angle ease before it may dive.
+DIVER_SETTLED_DEGREES :: 5.0
 
 // ---- Types ----
 PathType :: enum {
@@ -78,11 +80,15 @@ FormationParams :: union {
 	LineParams,
 	VParams,
 	SemicircleParams,
+	CircleParams,
+	GridParams,
+	SineParams,
 }
 
 LineParams :: struct {
 	max_per_row:          int,
 	row_spacing_fraction: f32,
+	stagger:              bool,
 }
 
 VParams :: struct {
@@ -91,6 +97,19 @@ VParams :: struct {
 
 SemicircleParams :: struct {
 	radius_fraction: f32,
+}
+
+CircleParams :: struct {
+	radius_fraction: f32,
+}
+
+GridParams :: struct {
+	row_spacing_fraction: f32,
+}
+
+SineParams :: struct {
+	amplitude_fraction: f32,
+	frequency:          f32, // full waves across the bounds width
 }
 
 LineLayout :: struct {
@@ -109,7 +128,26 @@ generate_formation :: proc(
 	case LineParams:
 		return line_generate(base, fp)
 	case VParams:
+		return v_generate(base)
 	case SemicircleParams:
+		return arc_generate(
+			base,
+			{
+				x = base.bounds.x + base.bounds.width / 2,
+				y = base.bounds.y + base.bounds.height,
+			},
+			base.bounds.width / 2,
+			base.bounds.height * fp.radius_fraction,
+			math.PI,
+			0,
+			false,
+		)
+	case CircleParams:
+		return circle_generate(base, fp.radius_fraction)
+	case GridParams:
+		return grid_generate(base, fp)
+	case SineParams:
+		return sine_generate(base, fp)
 	}
 	return {}
 }
@@ -300,7 +338,11 @@ line_generate :: proc(base: ^BasicGenerationParams, params: LineParams) -> Forma
 		}
 
 		h_step := base.bounds.width / f32(cols_in_row + 1)
-		base.positions[i].x = base.bounds.x + f32(col + 1) * h_step
+		x := base.bounds.x + f32(col + 1) * h_step
+		if params.stagger && row % 2 == 1 {
+			x -= h_step / 2
+		}
+		base.positions[i].x = x
 		base.positions[i].y = base.bounds.y + f32(row + 1) * v_step
 	}
 
@@ -309,6 +351,160 @@ line_generate :: proc(base: ^BasicGenerationParams, params: LineParams) -> Forma
 		remaining = remaining,
 	}
 	return result
+}
+
+ARC_SAMPLE_COUNT :: 256
+
+// General arc: center, elliptical radii, and an angle sweep. Points are
+// resampled at equal arc length so the ends do not bunch up, then capped by
+// the spacing and the pool size.
+arc_generate :: proc(
+	base: ^BasicGenerationParams,
+	center: sdl.FPoint,
+	rx, ry, start_angle, end_angle: f32,
+	closed: bool,
+) -> FormationResult {
+	span := end_angle - start_angle
+	samples: [ARC_SAMPLE_COUNT + 1]f32
+
+	prev := sdl.FPoint {
+		center.x + rx * math.cos(start_angle),
+		center.y - ry * math.sin(start_angle),
+	}
+	for i in 1 ..= ARC_SAMPLE_COUNT {
+		t := start_angle + f32(i) / f32(ARC_SAMPLE_COUNT) * span
+		cur := sdl.FPoint {
+			center.x + rx * math.cos(t),
+			center.y - ry * math.sin(t),
+		}
+		dx := cur.x - prev.x
+		dy := cur.y - prev.y
+		samples[i] = samples[i - 1] + math.sqrt(dx * dx + dy * dy)
+		prev = cur
+	}
+
+	length := samples[ARC_SAMPLE_COUNT]
+	capacity := int(length / base.min_spacing)
+	if !closed do capacity += 1
+	capacity = max(capacity, 1)
+	placed := min(base.count, capacity, MAX_ENEMIES)
+	remaining := base.count - placed
+
+	segment := 1
+	for i in 0 ..< placed {
+		divisor := max(placed - 1, 1)
+		if closed do divisor = placed
+		target := length * f32(i) / f32(divisor)
+		for segment < ARC_SAMPLE_COUNT && samples[segment] < target {
+			segment += 1
+		}
+		lo := samples[segment - 1]
+		hi := samples[segment]
+		frac: f32
+		if hi > lo {
+			frac = (target - lo) / (hi - lo)
+		}
+		t := start_angle + span * (f32(segment - 1) + frac) / f32(ARC_SAMPLE_COUNT)
+		base.positions[i] = {
+			center.x + rx * math.cos(t),
+			center.y - ry * math.sin(t),
+		}
+	}
+
+	return FormationResult{placed = placed, remaining = remaining}
+}
+
+// Ring centered in the bounds; the radius is capped by half the band height so
+// it stays inside the band. Closed so the first and last points do not coincide.
+circle_generate :: proc(base: ^BasicGenerationParams, radius_fraction: f32) -> FormationResult {
+	r := min(base.bounds.width / 2, base.bounds.height / 2) * radius_fraction
+	center := sdl.FPoint {
+		x = base.bounds.x + base.bounds.width / 2,
+		y = base.bounds.y + base.bounds.height / 2,
+	}
+	return arc_generate(base, center, r, r, 0, 2 * math.PI, true)
+}
+
+// Uniform lattice: one column count for every row, with a partial last row
+// centred. Columns come from the actual count, not the spacing capacity.
+grid_generate :: proc(base: ^BasicGenerationParams, params: GridParams) -> FormationResult {
+	layout := compute_line_layout(
+		base.bounds,
+		LineParams{max_per_row = -1, row_spacing_fraction = params.row_spacing_fraction},
+		base.min_spacing,
+	)
+	placed := min(base.count, layout.max_count, MAX_ENEMIES)
+	remaining := base.count - placed
+	if placed == 0 do return FormationResult{placed = 0, remaining = remaining}
+
+	cols := min(layout.cols, placed)
+	h_step := base.bounds.width / f32(cols + 1)
+	rows := (placed + cols - 1) / cols
+	v_step := base.bounds.height / f32(rows + 1)
+
+	for i in 0 ..< placed {
+		row := i / cols
+		col := i % cols
+		row_cols := min(cols, placed - row * cols)
+		row_width := f32(row_cols - 1) * h_step
+		start_x := base.bounds.x + (base.bounds.width - row_width) / 2
+		base.positions[i] = {
+			start_x + f32(col) * h_step,
+			base.bounds.y + f32(row + 1) * v_step,
+		}
+	}
+
+	return FormationResult{placed = placed, remaining = remaining}
+}
+
+// Single sine curve across the bounds, left to right.
+sine_generate :: proc(base: ^BasicGenerationParams, params: SineParams) -> FormationResult {
+	capacity := int(base.bounds.width / base.min_spacing) + 1
+	placed := min(base.count, capacity, MAX_ENEMIES)
+	remaining := base.count - placed
+
+	amplitude := base.bounds.height / 2 * params.amplitude_fraction
+	center_y := base.bounds.y + base.bounds.height / 2
+
+	for i in 0 ..< placed {
+		t := f32(i) / f32(max(placed - 1, 1))
+		base.positions[i] = {
+			base.bounds.x + t * base.bounds.width,
+			center_y - amplitude * math.sin(t * params.frequency * 2 * math.PI),
+		}
+	}
+
+	return FormationResult{placed = placed, remaining = remaining}
+}
+
+// V wedge: apex at bottom-center, arms to the top corners, filled outward from
+// the apex alternating arms.
+v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
+	apex := sdl.FPoint {
+		x = base.bounds.x + base.bounds.width / 2,
+		y = base.bounds.y + base.bounds.height,
+	}
+	half_width := base.bounds.width / 2
+	arm_length := math.sqrt(half_width * half_width + base.bounds.height * base.bounds.height)
+	per_arm := int(arm_length / base.min_spacing)
+	capacity := 1 + 2 * per_arm
+	placed := min(base.count, capacity, MAX_ENEMIES)
+	remaining := base.count - placed
+
+	for i in 0 ..< placed {
+		if i == 0 {
+			base.positions[i] = apex
+			continue
+		}
+		k := f32((i - 1) / 2 + 1) * base.min_spacing / arm_length
+		dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
+		base.positions[i] = {
+			apex.x + dir * half_width * k,
+			apex.y - base.bounds.height * k,
+		}
+	}
+
+	return FormationResult{placed = placed, remaining = remaining}
 }
 
 compute_formation_bounds :: proc(
@@ -331,7 +527,7 @@ select_first_found :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {
 	for i in 0 ..< MAX_ENEMIES {
 		if !bacteria.hot[i].active do continue
 		if bacteria.cold[i].wave_index != wave.index do continue
-		if bacteria.cold[i].bacteria_state == .Holding {
+		if bacteria.cold[i].bacteria_state == .Holding && abs(bacteria.hot[i].angle) <= DIVER_SETTLED_DEGREES {
 			return i
 		}
 	}

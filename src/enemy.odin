@@ -9,6 +9,16 @@ import sdl "vendor:sdl2"
 OWNER_NONE :: -1
 MAX_BUFFS :: 5
 
+// Staph behavior tuning; see docs/TUNING.md.
+STAPH_ENTRY_EDGE_GAP :: 10.0
+STAPH_ENTRY_PAUSE :: 0.5
+STAPH_BURST_ANIM_MULT :: 2.0
+STAPH_IDLE_ANIM_MULT :: 0.5
+STAPH_IDLE_PINGPONG_FRAMES :: 4
+STAPH_FACING_MIN_SPEED :: 20.0
+STAPH_DIVE_ANGLE_RATE :: 12.0
+STREP_ENTRY_ANGLE_RATE :: 6.0
+
 // ---- Types ----
 BacteriaSpecies :: enum {
 	Strep,
@@ -26,6 +36,11 @@ Scatter_Phase :: enum {
 Zigzag_Phase :: enum {
 	Dashing,
 	Pausing,
+}
+Staph_Entry_Stage :: enum {
+	Approach, // follow the entry path
+	Pause, // hold just inside the screen edge
+	Snap, // straight line to the formation slot
 }
 BacteriaState :: enum {
 	Entering,
@@ -127,9 +142,13 @@ BacteriaCold :: struct {
 	dive_type:                                         DiveType,
 	buffs:                                             [MAX_BUFFS]BuffInstance,
 	entry_path_length:                                 f32,
+	entry_stage:                                       Staph_Entry_Stage,
+	entry_pause_timer:                                 f32,
 	current_segment, buff_count:                       int,
 	pause_timer:                                       f32,
 	t, speed, speed_scalar:                            f32,
+	facing:                                            int,
+	idle_anchor, idle_offset, idle_dir:                int,
 	dive_initialized, return_initialized, should_flee: bool,
 	formation_point, return_start_points:              sdl.FPoint,
 	wave_index:                                        int,
@@ -188,15 +207,15 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		g = 200,
 		b = 0,
 		health = 6,
-		base_speed = 200.0,
+		base_speed = 50.0,
 		width = 16,
 		height = 16,
 		hb_width = 16,
 		hb_height = 16,
 		offset_x = 0,
 		offset_y = 0,
-		frame_count = 1,
-		frame_duration = 0.0,
+		frame_count = 8,
+		frame_duration = 1.0 / 16,
 		texture_path = "assets/bacteria/staph.png",
 	},
 	.Ecoli = {
@@ -273,6 +292,8 @@ bacteria_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, spawn_params: ^Bac
 	cold.current_segment = 0
 	cold.pause_timer = 0.0
 	cold.wave_index = spawn_params.wave_index
+	cold.formation_regions = spawn_params.formation_regions
+	cold.formation_slots = spawn_params.formation_slots
 	cold.buffs = spawn_params.buffs
 	cold.buff_count = spawn_params.buff_count
 	cold.biofilm_hits = 0
@@ -311,7 +332,7 @@ bacteria_dive_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, player_x: f32
 	case .Staph:
 		cold.dive_type = Scatter_Dive {
 			burst_angle    = rand.float32() * math.PI,
-			burst_speed    = 500.0,
+			burst_speed    = 100.0,
 			burst_pause    = 0.6,
 			burst_duration = 0.4,
 			timer          = 0.0,
@@ -363,6 +384,7 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 			cold.formation_point,
 		)
 		cold.entry_path_length = estimate_bezier_arc_length(cold.entry_path)
+		cold.entry_stage = .Approach
 	case .Ecoli:
 		cold.entry_path = generate_entry_path(
 			.Line_Ish,
@@ -382,6 +404,83 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 
 // ---- Update ----
 
+// Shortest signed equivalent of `angle`, in (-180, 180].
+wrap_angle_180 :: proc(angle: f32) -> f32 {
+	return angle - 360.0 * math.floor((angle + 180.0) / 360.0)
+}
+
+// Rotate `current` toward `target` the short way round.
+angle_approach :: proc(current, target, rate, delta_time: f32) -> f32 {
+	delta := wrap_angle_180(target - current)
+	return wrap_angle_180(current + delta * min(1.0, rate * delta_time))
+}
+
+// Distance from the screen edge Staph came from to the sprite's near edge.
+staph_entry_edge_gap :: proc(hot: ^BacteriaHot, start: sdl.FPoint) -> f32 {
+	if start.y < 0 do return hot.y
+	if start.x < 0 do return hot.x
+	if start.x > f32(SCREEN_WIDTH) do return f32(SCREEN_WIDTH) - (hot.x + f32(hot.width))
+	return f32(SCREEN_HEIGHT) - (hot.y + f32(hot.height))
+}
+
+// Staph enters in three beats: follow the path, pause just inside the screen
+// edge, then snap straight to the formation slot. Shared by entering and
+// returning so both read the same.
+staph_staged_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32) {
+	switch cold.entry_stage {
+	case .Approach:
+		cold.t += (cold.speed * entry_dt) / cold.entry_path_length
+		if cold.t > 1.0 do cold.t = 1.0
+
+		pos := bezier_calc(cold.entry_path, cold.t)
+		hot.x = pos.x
+		hot.y = pos.y
+		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+
+		if cold.t >= 1.0 {
+			hot.x = cold.formation_point.x
+			hot.y = cold.formation_point.y
+			cold.bacteria_state = .Holding
+		} else if staph_entry_edge_gap(hot, cold.entry_path.control_points[0]) >=
+		   STAPH_ENTRY_EDGE_GAP {
+			start := cold.entry_path.control_points[0]
+			if start.y < 0 {
+				hot.y = STAPH_ENTRY_EDGE_GAP
+			} else if start.x < 0 {
+				hot.x = STAPH_ENTRY_EDGE_GAP
+			} else if start.x > f32(SCREEN_WIDTH) {
+				hot.x = f32(SCREEN_WIDTH) - f32(hot.width) - STAPH_ENTRY_EDGE_GAP
+			} else {
+				hot.y = f32(SCREEN_HEIGHT) - f32(hot.height) - STAPH_ENTRY_EDGE_GAP
+			}
+			cold.entry_stage = .Pause
+			cold.entry_pause_timer = STAPH_ENTRY_PAUSE
+		}
+	case .Pause:
+		hot.angle = hot.angle + (0.0 - hot.angle) * (entry_dt * 2.0)
+		cold.entry_pause_timer -= entry_dt
+		if cold.entry_pause_timer <= 0.0 do cold.entry_stage = .Snap
+	case .Snap:
+		to_x := cold.formation_point.x - hot.x
+		to_y := cold.formation_point.y - hot.y
+		dist := math.sqrt(to_x * to_x + to_y * to_y)
+		step := cold.speed * entry_dt
+
+		if dist <= step {
+			hot.x = cold.formation_point.x
+			hot.y = cold.formation_point.y
+			hot.angle = 0.0
+			cold.t = 1.0
+			cold.entry_stage = .Approach
+			cold.bacteria_state = .Holding
+		} else {
+			hot.x += to_x / dist * step
+			hot.y += to_y / dist * step
+			hot.angle = math.atan2(to_y, to_x) * (180.0 / math.PI) - 90.0
+		}
+	}
+}
+
 bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step: f32) {
 	// bacteria_def := get_bacteria_def(hot.species)
 
@@ -400,23 +499,11 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step:
 		hot.x = pos.x
 		hot.y = pos.y
 
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		target := calculate_bezier_angle(cold.entry_path, cold.t)
+		hot.angle = angle_approach(hot.angle, target, STREP_ENTRY_ANGLE_RATE, tick_step)
 
 	case .Staph:
-		cold.t += (cold.speed * tick_step) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		staph_staged_entry(hot, cold, tick_step)
 
 	case .Ecoli:
 		cold.t += (cold.speed * tick_step) / cold.entry_path_length
@@ -456,7 +543,7 @@ bacteria_hold_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 
 	switch hot.species {
 	case .Strep:
-		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
+		hot.angle = angle_approach(hot.angle, 0.0, 2.0, delta_time)
 	case .Staph:
 		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
 	case .Ecoli:
@@ -505,6 +592,12 @@ bacteria_dive_update :: proc(
 		if dive.phase == .Bursting {
 			hot.x += math.cos(dive.burst_angle) * dive.burst_speed * delta_time
 			hot.y += math.sin(dive.burst_angle) * dive.burst_speed * delta_time
+			hot.angle = angle_approach(
+				hot.angle,
+				dive.burst_angle * (180.0 / math.PI) - 90.0,
+				STAPH_DIVE_ANGLE_RATE,
+				delta_time,
+			)
 			dive.timer += delta_time
 
 			if dive.timer >= dive.burst_duration {
@@ -519,11 +612,25 @@ bacteria_dive_update :: proc(
 			}
 		} else if dive.phase == .Diving {
 			diff := dive.target_x - hot.x
+			vx: f32
 			if diff > 1.0 {
-				hot.x += dive.burst_speed * 0.3 * delta_time
+				vx = dive.burst_speed * 0.3
 			} else if diff < -1.0 {
-				hot.x -= dive.burst_speed * 0.3 * delta_time
+				vx = -dive.burst_speed * 0.3
 			}
+			hot.x += vx * delta_time
+			// The dive's intent drives the sheet even when x is already on target.
+			if diff < -1.0 {
+				cold.facing = -1
+			} else if diff > 1.0 {
+				cold.facing = 1
+			}
+			hot.angle = angle_approach(
+				hot.angle,
+				math.atan2(dive.burst_speed, vx) * (180.0 / math.PI) - 90.0,
+				STAPH_DIVE_ANGLE_RATE,
+				delta_time,
+			)
 			hot.y += delta_time * dive.burst_speed
 
 			if hot.y > SCREEN_HEIGHT {
@@ -605,19 +712,7 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 
 		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
 	case .Staph:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		staph_staged_entry(hot, cold, delta_time)
 	case .Ecoli:
 		cold.t += (cold.speed * delta_time) / cold.entry_path_length
 
@@ -657,7 +752,9 @@ bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, pl
 		if !hot.active do continue
 
 		def := get_bacteria_def(hot.species)
-		bacteria_animate(hot, def, delta_time)
+		bacteria_animate(hot, cold, def, delta_time)
+
+		prev_x := hot.x
 
 		switch cold.bacteria_state {
 		case .Entering:
@@ -678,11 +775,41 @@ bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, pl
 			bacteria_return_update(hot, cold, delta_time)
 		case .Fleeing:
 		}
+
+		// Staph plays its sheet in the direction it is actually moving.
+		// Vertical movement keeps the last horizontal direction.
+		if hot.species == .Staph {
+			dx := hot.x - prev_x
+			vx := dx / max(delta_time, 0.0001)
+			if vx < -STAPH_FACING_MIN_SPEED {
+				cold.facing = -1
+			} else if vx > STAPH_FACING_MIN_SPEED {
+				cold.facing = 1
+			}
+			if cold.bacteria_state != .Holding {
+				cold.idle_offset = -1
+			}
+		}
 	}
 
 }
 
 // ---- Helper ----
+
+// TUNING: logical px between held sprites; see docs/TUNING.md.
+FORMATION_SPACING_GAP :: 4.0
+
+bacteria_formation_spacing :: proc(species_unlocked: int) -> f32 {
+	count := clamp(species_unlocked, 1, len(BACTERIA_DEFS))
+	largest: f32 = 0
+	for species in BacteriaSpecies {
+		if int(species) >= count do break
+		def := BACTERIA_DEFS[species]
+		largest = max(largest, f32(max(def.width, def.height)))
+	}
+	return largest + FORMATION_SPACING_GAP
+}
+
 get_bacteria_def :: proc(bacteria_species: BacteriaSpecies) -> ^BacteriaDefinition {
 	return &BACTERIA_DEFS[bacteria_species]
 }
@@ -712,13 +839,64 @@ bacteria_spawn :: proc(bacteria: ^Bacteria, spawn_params: ^BacteriaSpawnParams) 
 	return index
 }
 
-bacteria_animate :: proc(hot: ^BacteriaHot, def: ^BacteriaDefinition, delta_time: f32) {
+// Idle jitter: rock a few frames either side of the frame Staph held on.
+staph_idle_pingpong :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, def: ^BacteriaDefinition) {
+	if cold.idle_offset < 0 {
+		cold.idle_anchor = hot.current_frame
+		cold.idle_offset = 0
+		cold.idle_dir = 1
+	}
+	cold.idle_offset += cold.idle_dir
+	if cold.idle_offset >= STAPH_IDLE_PINGPONG_FRAMES {
+		cold.idle_offset = STAPH_IDLE_PINGPONG_FRAMES
+		cold.idle_dir = -1
+	} else if cold.idle_offset <= 0 {
+		cold.idle_offset = 0
+		cold.idle_dir = 1
+	}
+	hot.current_frame = (cold.idle_anchor + cold.idle_offset) % def.frame_count
+}
+
+bacteria_animate :: proc(
+	hot: ^BacteriaHot,
+	cold: ^BacteriaCold,
+	def: ^BacteriaDefinition,
+	delta_time: f32,
+) {
 	if def.frame_count <= 1 do return
 
-	hot.animation_timer += delta_time
+	speed := delta_time
+	if hot.species == .Staph && cold.bacteria_state == .Diving {
+		switch &dive in cold.dive_type {
+		case Scatter_Dive:
+			if dive.phase == .Bursting do speed *= STAPH_BURST_ANIM_MULT
+		case Sine_Dive, Zigzag_Dive, Sweep_Dive:
+		}
+	}
+	if hot.species == .Staph && cold.bacteria_state == .Holding {
+		speed *= STAPH_IDLE_ANIM_MULT
+	}
+
+	hot.animation_timer += speed
 	for hot.animation_timer >= def.frame_duration {
 		hot.animation_timer -= def.frame_duration
-		hot.current_frame = (hot.current_frame + 1) % def.frame_count
+
+		if hot.species == .Staph {
+			// Freeze during the entry pause; jitter while idle in formation.
+			if cold.bacteria_state == .Entering && cold.entry_stage == .Pause {
+				hot.animation_timer = 0
+				break
+			}
+			if cold.bacteria_state == .Holding {
+				staph_idle_pingpong(hot, cold, def)
+				continue
+			}
+		}
+
+		step := 1
+		// The sheet reads correctly moving left, so rightward motion reverses it.
+		if hot.species == .Staph && cold.facing > 0 do step = -1
+		hot.current_frame = (hot.current_frame + step + def.frame_count) % def.frame_count
 	}
 }
 

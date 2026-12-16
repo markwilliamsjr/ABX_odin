@@ -139,19 +139,22 @@ restores the handoff gap.
 Each wave has a handoff mode that decides how **it** starts relative to the
 previous wave. A **replace** wave starts only after the previous wave fully
 resolves. A **fill** wave starts while the previous wave is still alive, once
-that wave's live count reaches a relative threshold:
+enough of that wave's slots have been vacated to seat it:
 
 ```
-live * 1000 <= spawn_count * fill_permille
+free * 1000 >= arriving.enemy_count * seat_permille
 ```
 
-`live` and `spawn_count` are the previous wave's active owned members and spawned
-total; `fill_permille` is the arriving wave's own threshold. The trigger is
-checked only after the previous wave's spawning finishes. Wave 0 has no
-predecessor; its mode is drawn but has no effect. `fill_permille` falls
-across the level blocks and carries a seeded per-wave variance. The mode is a
-seeded per-wave draw: early blocks are mostly fill, later blocks mix. The final
-wave is drawn like any other, so the fake-out is probabilistic.
+`free` is the previous wave's vacated slots (`resolved` = destroyed + fled);
+`arriving.enemy_count` and `seat_permille` are the arriving wave's own size and
+requirement. The
+trigger is checked only after the previous wave's spawning finishes. Wave 0 has
+no predecessor; its mode is drawn but has no effect. `seat_permille` is the
+fraction of the arriving wave that must be seatable before it starts; it falls
+across the level blocks and carries a seeded per-wave variance, so early blocks
+wait for near-complete seating and later blocks admit partial refills. The mode
+is a seeded per-wave draw: early blocks are mostly fill, later blocks mix. The
+final wave is drawn like any other, so the fake-out is probabilistic.
 
 Fill waves use the same budget share and spawn into slots vacated by the
 previous wave's dead members. The new bacterium is owned by the new wave; the
@@ -294,8 +297,11 @@ root
    │  ├─ derive_seed(wave_seed, .Entry, 0)    → entry path rng
    │  ├─ derive_seed(wave_seed, .Level, 0)    → that wave's flee threshold
    │  ├─ derive_seed(wave_seed, .Wave, 0)     → that wave's count jitter
-   │  ├─ derive_seed(wave_seed, .Wave, 1)     → that wave's handoff mode draw
-   │  ├─ derive_seed(wave_seed, .Wave, 2)     → that wave's fill_permille variance
+   │  ├─ derive_seed(wave_seed, .Handoff, 0)  → that wave's handoff mode draw
+   │  ├─ derive_seed(wave_seed, .Handoff, 1)  → that wave's seat_permille variance
+   │  ├─ derive_seed(wave_seed, .Handoff, 2)  → that wave's fake-out roll
+   │  ├─ derive_seed(wave_seed, .Formation, 0) → that wave's formation pick
+   │  ├─ derive_seed(wave_seed, .Wave, 1 + spawn_index) → fresh-spawn species
    │  └─ derive_seed(wave_seed, .Buff, slot)  → a fleeing bacterium's buff roll
    └─ the level's enemy budget is split across its waves; the split itself is
       arithmetic, not a draw
@@ -335,6 +341,12 @@ Formations, the mix of bacteria types, total bacteria spawned, and the layout ar
 all procedurally generated from a set of rules. A wave's formation is generated
 at its first activation, not at `level_init`, because fill redistribution can
 change its final size. It still derives from the wave seed.
+
+The formation kind is a seeded per-wave draw from a block-ramped weight table:
+line, V, semicircle, circle, grid, staggered, and sine. Line stays the
+plurality and each level block unlocks a silhouette. Every layout caps its
+placements by the bounds-derived capacity and the pool size, and orders slots
+deterministically. `--formation` forces a kind for testing.
 
 For levels 1–2, entry is pinned to a single top-center point by passing a
 one-element list of available points to the entry generator. Later levels draw
