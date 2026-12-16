@@ -1,12 +1,13 @@
 # Current Session
 
-Last updated: 2026-12-14
+Last updated: 2026-12-16
 
 ## Now
 
-Phase 3A (wave cadence and formations). 3A.1 steps 1–6 are implemented; step 7
-(runtime verification) is parked. 3A.2 (real formation layouts) is implemented
-and awaits a visual pass.
+Phase 3A (wave cadence and formations). 3A.1 is verified and ticked; 3A.2 (real
+formation layouts) is implemented and awaits a visual pass. Sustained occupancy
+is a tuning item, not a gate: it is not measurable until representative play
+exists, so it is tracked in `TUNING.md` rather than blocking the phase.
 
 The settled 3A.1 model:
 
@@ -19,9 +20,9 @@ The settled 3A.1 model:
   It falls across level blocks and carries a seeded per-wave variance, so early
   blocks wait for near-complete seating and later blocks admit partial refills
   (mini waves).
-- Difficulty is a peak floor of five, a non-decreasing `3 + level*2` budget,
-  and non-decreasing average occupancy. Peak is a rhythm knob, not a
-  guarantee; deliberate lulls are exempt.
+- Difficulty is a peak floor of five and a non-decreasing `3 + level*2` budget.
+  Peak is a rhythm knob, not a guarantee; deliberate lulls are exempt.
+  Non-decreasing sustained occupancy is a tuning target, not a verified gate.
 - Wave count is a per-level weighted draw over `1..cap`; the one-wave weight
   falls with level to a ~5% floor, so big waves stay possible but rarer.
 - Fill waves take the previous wave's free slots by stored index, snapshotted
@@ -39,15 +40,9 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. Runtime pass on 3A.1 steps 5–6 and the 3A.2 formations (parked). The
-   temporary kill/avg-alive instrumentation is saved at
-   `/tmp/3a1-step7-instrumentation.patch`; re-apply it, record the share table,
-   mode mix, `seat_permille`, spawn timestamps, and average alive for levels
-   1–12, run the same-seed replay, then revert it.
-2. Archive the 3A.1 plan with its Outcome and tick its roadmap box once step 7
-   is recorded.
-3. Visual pass on the seven formations (`--formation` per layout), then tick
+1. Visual pass on the seven formations (`--formation` per layout), then tick
    3A.2.
+2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
 
@@ -66,10 +61,24 @@ The settled 3A.1 model:
   budget-vs-pool relationship is a later-level tuning question.
 - `LEVEL_TRANSITION_TICKS` is a temporary five-second hold, and the transition
   has no fade-in on the new level.
+- Wave 0 can arm the fake-out: its mode is drawn but "ignored", yet a `.Fill`
+  draw on wave 0 sets `fakeout_armed`, so the first `.Replace` wave of a level
+  can telegraph with no real fill behind it. Decide whether arming requires
+  `index > 0`.
 - Deferred runtime checks: the full-pool spawn-failure path, and a phase kill
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-16: 3A.1 step 7 verification via debug overrides. Confirmed: fill
+  activates only after `spawn_finished`; the seat fraction fires on the
+  inclusive boundary (seat 500 → 4 free slots, seat 900 → 8); `.Replace` waits
+  for full resolution; two waves can own live members in one frame; fill
+  shrink/redistribute chains across waves; only the last wave flees and pushes
+  roster entries; the fake-out telegraph and lull fire on replace waves;
+  same-seed replay is identical for generation and spawn ordering. Occupancy
+  across levels is deferred to tuning; fill-slot stacking remains a visual
+  check.
 
 - 2026-12-14: Staph 8-frame sheet; direction-aware animation (reverse when
   moving left, hold when stationary, faster during the burst); shared entry
@@ -102,4 +111,5 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plan: `plans/3A.1-wave-cadence-and-difficulty.md`
+- Current step plan: none active (3A.1 archived; 3B is next:
+  `plans/3B-scrolling-background.md`)

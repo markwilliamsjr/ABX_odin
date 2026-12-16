@@ -211,6 +211,10 @@ The initial color palette should explore a combination of electric blue, toxic g
 
 These are proposed starting values, not finalized color requirements.
 
+**Current leaning (tunable, 2026-12-16):** electric blue as the main colour,
+deep navy as the background, off-white as the secondary, and toxic green as the
+accent. This is a working preference, not a finalized palette.
+
 ### Color Guidelines
 
 - Electric blue should establish the primary visual identity.

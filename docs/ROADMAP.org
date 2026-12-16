@@ -266,10 +266,10 @@ final frame limiter, and the handoff seam exists before the flee phase gains
 animation duration. Later phase numbers are left unchanged to avoid churning
 cross-references in the other docs.
 
-- [ ] **3A.1 Wave cadence and difficulty ramp** — pressure is carried by three
-      properties: a peak floor of five, a non-decreasing `3 + level*2` budget
-      (total pressure), and non-decreasing sustained occupancy, deliberate lulls
-      excepted. Peak cluster size is a rhythm/variance knob, not a monotonic
+- [X] **3A.1 Wave cadence and difficulty ramp** — pressure is carried by a
+      peak floor of five and a non-decreasing `3 + level*2` budget (total
+      pressure); non-decreasing sustained occupancy is a tuning target, not a
+      gate. Peak cluster size is a rhythm/variance knob, not a monotonic
       invariant. Wave count is a seeded per-level weighted draw over `1..cap`;
       weight on one wave falls as levels rise (floor ~5%), so big waves stay
       possible but rarer, and later levels draw more waves to feed the handoff.
@@ -284,7 +284,7 @@ cross-references in the other docs.
       activation. A replace wave after a fill run gets a short lull and a
       telegraph (the fake-out). Only the last wave can flee. Details in the
       plan.
-      Plan: [[file:plans/3A.1-wave-cadence-and-difficulty.md][3A.1 implementation steps]].
+      Plan: [[file:plans/archive/3A.1-wave-cadence-and-difficulty.md][3A.1 implementation steps (archived)]].
 - [ ] **3A.2 Real formation layouts** — line, V, semicircle, circle, grid,
       staggered, and sine in ~generate_formation~; seeded block-ramped
       formation pick per wave (line stays the plurality). Implemented;

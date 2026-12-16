@@ -276,11 +276,37 @@ game_handle_events :: proc(game: ^Game, event: ^sdl.Event, running: ^bool) {
 				}
 			case .K:
 				running^ = false
+			case .F8:
+				debug_kill_current_wave(game, -1)
+			case .F9:
+				debug_kill_current_wave(game, 1)
 			case .F3:
 				game.debug.debug_enabled = !game.debug.debug_enabled
 			}
 		}
 	}
+}
+
+// Debug-only wave kill: F8 kills the whole wave, F9 one member.
+// Counts as destroyed so resolution and fill borrowing see it.
+debug_kill_current_wave :: proc(game: ^Game, max_kill: int) {
+	if !game.config.debug do return
+	level := &game.world.level
+	if level.wave_index >= level.wave_count do return
+	wave := &level.wave[level.wave_index]
+	killed := 0
+	for i in 0 ..< MAX_ENEMIES {
+		if max_kill >= 0 && killed >= max_kill do break
+		hot := &level.bacteria.hot[i]
+		cold := &level.bacteria.cold[i]
+		if !hot.active || cold.wave_index != wave.index do continue
+		hot.active = false
+		cold.wave_index = OWNER_NONE
+		wave.slot_alive[cold.formation_regions][cold.formation_slots] = false
+		wave.destroyed_count += 1
+		killed += 1
+	}
+	fmt.printfln("[debug] kill wave=%v killed=%v", wave.index, killed)
 }
 
 collision_update :: proc(bullet: ^Bullets, level: ^Level) {

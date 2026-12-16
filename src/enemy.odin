@@ -16,7 +16,8 @@ STAPH_BURST_ANIM_MULT :: 2.0
 STAPH_IDLE_ANIM_MULT :: 0.5
 STAPH_IDLE_PINGPONG_FRAMES :: 4
 STAPH_FACING_MIN_SPEED :: 20.0
-STAPH_DIVE_ANGLE_RATE :: 12.0
+STAPH_DIVE_ANGLE_RATE :: 8.0
+STAPH_BURST_SPEED_MULT :: 2.0
 STREP_ENTRY_ANGLE_RATE :: 6.0
 
 // ---- Types ----
@@ -207,13 +208,13 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		g = 200,
 		b = 0,
 		health = 6,
-		base_speed = 50.0,
+		base_speed = 100.0,
 		width = 16,
 		height = 16,
-		hb_width = 16,
-		hb_height = 16,
-		offset_x = 0,
-		offset_y = 0,
+		hb_width = 12,
+		hb_height = 12,
+		offset_x = 2,
+		offset_y = 2,
 		frame_count = 8,
 		frame_duration = 1.0 / 16,
 		texture_path = "assets/bacteria/staph.png",
@@ -224,7 +225,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		g = 100,
 		b = 200,
 		health = 6,
-		base_speed = 300.0,
+		base_speed = 100.0,
 		width = 16,
 		height = 16,
 		hb_height = 16,
@@ -241,7 +242,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		g = 200,
 		b = 200,
 		health = 6,
-		base_speed = 400.0,
+		base_speed = 100.0,
 		width = 16,
 		height = 16,
 		hb_width = 16,
@@ -332,7 +333,7 @@ bacteria_dive_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, player_x: f32
 	case .Staph:
 		cold.dive_type = Scatter_Dive {
 			burst_angle    = rand.float32() * math.PI,
-			burst_speed    = 100.0,
+			burst_speed    = cold.speed * STAPH_BURST_SPEED_MULT,
 			burst_pause    = 0.6,
 			burst_duration = 0.4,
 			timer          = 0.0,

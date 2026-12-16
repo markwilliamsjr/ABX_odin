@@ -30,6 +30,12 @@ The level budget is the main difficulty ramp and exceeds `MAX_ENEMIES` (50) from
 level 24; fill redistribution clamps the target wave and drops any overflow. The
 formula is a first pass and may need adjusting by feel for later levels.
 
+Sustained occupancy (average alive over a level) is a tuning target, not a gate:
+it should not fall as levels rise, but it is only measurable once representative
+play exists (real behavior, damage, and dives). Measure it with the temporary
+per-level average from `[debug] level N avg_alive=...` and tune `seat_permille`,
+the mode mix, and the wave-count weights together.
+
 ## Flee threshold
 
 | Constant | Current | Where |
@@ -90,7 +96,8 @@ unlocks a silhouette.
 | `STAPH_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
 | `STAPH_IDLE_PINGPONG_FRAMES` | 4 frames of jitter either side of the holding frame | `src/enemy.odin` |
 | `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
-| `STAPH_DIVE_ANGLE_RATE` | 12.0 (short ease; higher snaps faster) | `src/enemy.odin` |
+| `STAPH_DIVE_ANGLE_RATE` | 8.0 (short ease; higher snaps faster) | `src/enemy.odin` |
+| `STAPH_BURST_SPEED_MULT` | 2.0x movement speed during the burst | `src/enemy.odin` |
 
 ## Combat and survival
 
@@ -114,3 +121,19 @@ unlocks a silhouette.
 | Front-layer occupancy | 30–40% | docs |
 | Tile period | 128 rows | docs |
 | Frames per panel | 3–4 | docs |
+
+## Brand palette
+
+Provisional role assignment, not a decision. Change it freely until Phase 12
+settles it.
+
+| Role | Current | Where |
+|---|---|---|
+| Main | `#36A9FF` electric blue | docs |
+| Background | `#10182B` deep navy | docs |
+| Secondary | `#F2F4F8` off-white | docs |
+| Accent | `#A8E63D` toxic green | docs |
+
+Contrast on navy: blue 6.97:1, green 11.83:1, white 16.06:1. Blue and green
+share a luminance (1.70:1), and blue is close in luminance to several bacteria
+hues, so keep white for HUD text and green out of the playfield.
