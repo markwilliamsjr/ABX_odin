@@ -288,14 +288,28 @@ cross-references in the other docs.
 - [ ] **3A.2 Real formation layouts** — line, V, semicircle, circle, grid,
       staggered, and sine in ~generate_formation~; seeded block-ramped
       formation pick per wave (line stays the plurality). Implemented;
-      runtime verification pending.
+      runtime verification pending. Open: grid collapses to one row (columns
+      come from the spacing capacity) and staggered needs at least two rows;
+      fix before the visual pass closes it.
 - [ ] **3A.3 Multiple formations per wave** — ~compute_formation_bounds~ returns
-      N regions; per-region counts; entry points gated by level.
+      N regions; per-region counts; entry points gated by level. Region bounds
+      are sized by capacity so a wave only spawns into an area it fits in.
 - [ ] **3A.4 Position-based species placement** — front means closer to the
       player. Use a continuous depth score with a preferred depth per species;
       returners use the same score. Relational placement is Phase 6.
 - [ ] **3A.5 Dynamic feel** — seed-pick entry path types, raise simultaneous
       divers, and hand off motion work to Phase 6.
+- [ ] **3A.6 Multi-ring circle** — concentric closed rings, outer first, until
+      the count is placed or the radius is too small; removes most circle
+      shortfalls.
+      Plan: [[file:plans/3A.6-multi-ring-circle.md][3A.6 implementation steps]].
+- [ ] **3A.7 Filled V** — nested V outlines, outer first, so a V wave fills its
+      wedge instead of drawing one outline.
+      Plan: [[file:plans/3A.7-filled-v.md][3A.7 implementation steps]].
+- [ ] **3A.8 Composite formations** — up to four nested layers (frame + core)
+      with carve-outs and a capacity-proportional split; seeded pattern table
+      plus a ~--formation grid+circle~ override.
+      Plan: [[file:plans/3A.8-composite-formations.md][3A.8 implementation steps]].
 - [ ] **Gate player firing until the first wave has fully spawned** — the
       opening wave should finish spawning before the player can fire, so play
       starts from a complete formation. Deferred from the Strep entry-ease work.

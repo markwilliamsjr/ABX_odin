@@ -40,9 +40,11 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. Visual pass on the seven formations (`--formation` per layout), then tick
-   3A.2.
-2. Occupancy tuning when representative play exists (see `TUNING.md`).
+1. Fix the grid columns (aspect-aware) and staggered rows, re-run the
+   seven-layout visual pass, then tick 3A.2.
+2. 3A.6 multi-ring circle, 3A.7 filled V, and 3A.8 composite formations (frame
+   + core layers). Plans are in `plans/`.
+3. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
 
@@ -111,5 +113,6 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plan: none active (3A.1 archived; 3B is next:
-  `plans/3B-scrolling-background.md`)
+- Current step plan: `plans/3A.6-multi-ring-circle.md`,
+  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md` (the 3A.2 fixes
+  have no plan file)
