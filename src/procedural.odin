@@ -1,7 +1,10 @@
 package main
 
+import "base:runtime"
+import "core:fmt"
 import "core:hash"
 import "core:math"
+import "core:math/rand"
 import "core:mem"
 import sdl "vendor:sdl2"
 
@@ -9,6 +12,16 @@ import sdl "vendor:sdl2"
 MAX_SEGMENTS :: 4
 // A held bacterium must have finished its entry-angle ease before it may dive.
 DIVER_SETTLED_DEGREES :: 5.0
+
+// Region BSP; see docs/plans/3A.3-multiple-formations.md.
+REGION_AXIS_LONG_PERMILLE :: 650 // otherwise split the shorter side
+REGION_RATIO_MIN_PERMILLE :: 250
+REGION_RATIO_MAX_PERMILLE :: 750
+REGION_SLIVER_PERMILLE :: 200 // chance a split carves a thin region
+REGION_SLIVER_MIN_PERMILLE :: 100
+REGION_SLIVER_MAX_PERMILLE :: 250
+REGION_GAP_FRACTION :: 0.5 // of min_spacing, between regions
+MIN_REGION_ENEMIES :: 2 // a child must seat this many in a line
 
 // ---- Types ----
 PathType :: enum {
@@ -555,6 +568,162 @@ compute_formation_bounds :: proc(
 	}
 	region_count = 1
 	return region_size, region_count
+}
+
+// Cut the band into up to (level - 1) / 5 + 1 non-overlapping regions with a
+// seeded BSP. Splits prefer the longer side, may carve a sliver, and are
+// refused when either child cannot seat MIN_REGION_ENEMIES in a line.
+// `regions` comes back sorted top-to-bottom, then left-to-right.
+compute_regions :: proc(
+	level: int,
+	band: FormationBounds,
+	spacing: f32,
+	rng: runtime.Random_Generator,
+) -> (
+	regions: [MAX_REGIONS]FormationBounds,
+	count: int,
+) {
+	target := clamp((level - 1) / 5 + 1, 1, MAX_REGIONS)
+	regions[0] = band
+	count = 1
+	gap := spacing * REGION_GAP_FRACTION
+
+	for count < target {
+		total_area := 0
+		for i in 0 ..< count do total_area += int(regions[i].width * regions[i].height)
+		if total_area <= 0 do break
+		roll := rand.int_range(0, total_area, rng)
+		chosen := 0
+		acc := 0
+		for i in 0 ..< count {
+			acc += int(regions[i].width * regions[i].height)
+			if roll < acc {
+				chosen = i
+				break
+			}
+		}
+
+		split := false
+		for attempt in 0 ..< count {
+			i := (chosen + attempt) % count
+			if split_region(&regions[i], &regions[count], spacing, gap, rng) {
+				count += 1
+				split = true
+				break
+			}
+		}
+		if !split do break
+	}
+
+	// Stable order: top to bottom, then left to right.
+	for i in 1 ..< count {
+		v := regions[i]
+		j := i - 1
+		for j >= 0 && (regions[j].y > v.y || (regions[j].y == v.y && regions[j].x > v.x)) {
+			regions[j + 1] = regions[j]
+			j -= 1
+		}
+		regions[j + 1] = v
+	}
+
+	fmt.printfln("[regions] level=%v count=%v target=%v", level, count, target)
+	for i in 0 ..< count {
+		fmt.printfln(
+			"[region %v] x=%.1f y=%.1f w=%.1f h=%.1f",
+			i,
+			regions[i].x,
+			regions[i].y,
+			regions[i].width,
+			regions[i].height,
+		)
+	}
+	if count < target do fmt.printfln("[regions] stopped early: no region can split")
+
+	return
+}
+
+// Split `into` along one axis, writing the second child to `extra`. Returns
+// false and changes nothing when neither axis can produce two valid children.
+split_region :: proc(
+	into: ^FormationBounds,
+	extra: ^FormationBounds,
+	spacing, gap: f32,
+	rng: runtime.Random_Generator,
+) -> bool {
+	long_is_x := into.width >= into.height
+	axis_x := long_is_x
+	if rand.int_range(0, 1000, rng) >= REGION_AXIS_LONG_PERMILLE do axis_x = !long_is_x
+
+	for attempt in 0 ..< 2 {
+		ax := axis_x if attempt == 0 else !axis_x
+		if split_region_axis(into, extra, ax, spacing, gap, rng) do return true
+	}
+	return false
+}
+
+split_region_axis :: proc(
+	into: ^FormationBounds,
+	extra: ^FormationBounds,
+	axis_x: bool,
+	spacing, gap: f32,
+	rng: runtime.Random_Generator,
+) -> bool {
+	length := into.width if axis_x else into.height
+	if length <= gap do return false
+
+	ratio := f32(rand.int_range(REGION_RATIO_MIN_PERMILLE, REGION_RATIO_MAX_PERMILLE + 1, rng)) /
+		1000
+	if rand.int_range(0, 1000, rng) < REGION_SLIVER_PERMILLE {
+		sliver := f32(
+			rand.int_range(REGION_SLIVER_MIN_PERMILLE, REGION_SLIVER_MAX_PERMILLE + 1, rng),
+		) / 1000
+		if rand.int_range(0, 2, rng) == 0 {
+			ratio = sliver
+		} else {
+			ratio = 1 - sliver
+		}
+	}
+
+	a_len := length * ratio - gap / 2
+	b_len := length * (1 - ratio) - gap / 2
+	if a_len <= 0 || b_len <= 0 do return false
+
+	// Clamp the ratio so both children keep at least one spacing on this axis.
+	min_ratio := (spacing + gap / 2) / length
+	if min_ratio >= 1 - min_ratio do return false
+	ratio = clamp(ratio, min_ratio, 1 - min_ratio)
+	a_len = length * ratio - gap / 2
+	b_len = length * (1 - ratio) - gap / 2
+
+	a := into^
+	b := into^
+	if axis_x {
+		a.width = a_len
+		b.x = into.x + length * ratio + gap / 2
+		b.width = b_len
+	} else {
+		a.height = a_len
+		b.y = into.y + length * ratio + gap / 2
+		b.height = b_len
+	}
+
+	if !region_can_seat(a, spacing) || !region_can_seat(b, spacing) do return false
+
+	into^ = a
+	extra^ = b
+	return true
+}
+
+region_can_seat :: proc(bounds: FormationBounds, spacing: f32) -> bool {
+	// A sprite needs its own spacing in both directions; the line layout alone
+	// floors rows and columns at one and would accept a hairline strip.
+	if bounds.width < spacing || bounds.height < spacing do return false
+	layout := compute_line_layout(
+		bounds,
+		LineParams{max_per_row = -1, row_spacing_fraction = 1.0},
+		spacing,
+	)
+	return layout.max_count >= MIN_REGION_ENEMIES
 }
 
 select_first_found :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {

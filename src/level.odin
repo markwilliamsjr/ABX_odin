@@ -104,6 +104,8 @@ Level :: struct {
 	level_end, flee_prohibited:           bool,
 	fakeout_armed:                        bool,
 	overrides:                            WaveOverrides,
+	regions:                              [MAX_REGIONS]FormationBounds,
+	region_count:                         int,
 }
 
 WaveOverrides :: struct {
@@ -219,6 +221,19 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 	level.level_number = level_number
 	level_seed := derive_seed(master_seed, .Level, level.level_number)
 	level_params := level_to_params(level.level_number)
+
+	// Region layout is a per-level draw, kept on its own seed triple so no
+	// existing draw moves. Waves still use region 0 until 3A.3b1.
+	region_rng_state := rand.create(derive_seed(level_seed, .Level, 1))
+	region_rng := runtime.default_random_generator(&region_rng_state)
+	band, _ := compute_formation_bounds(&level_params)
+	level.regions, level.region_count = compute_regions(
+		level.level_number,
+		band[0],
+		bacteria_formation_spacing(level_params.species_unlocked),
+		region_rng,
+	)
+
 	wave_rng_state := rand.create(derive_seed(level_seed, .Level, 0))
 	wave_rng := runtime.default_random_generator(&wave_rng_state)
 	cap := clamp(level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE, 1, MAX_WAVES)

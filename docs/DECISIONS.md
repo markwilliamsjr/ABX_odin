@@ -716,9 +716,10 @@ needs no accumulated state and keeps the invariant checkable locally.
 - `.Level` below the root is reused for per-level draws with small numbers.
 - `master_seed` lives on `World`, not `Game`; selection happens once in
   `game_init`, before `world_init`.
-- The twelve triples in a run:
+- The thirteen triples in a run:
   - `(master_seed, .Level, level_number)` → level seed
   - `(level_seed, .Level, 0)` → wave count
+  - `(level_seed, .Level, 1)` → region layout
   - `(level_seed, .Wave, i)` → wave seed
   - `(wave_seed, .Entry, 0)` → entry points
   - `(wave_seed, .Level, 0)` → flee threshold
