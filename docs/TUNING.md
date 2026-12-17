@@ -95,6 +95,7 @@ unlocks a silhouette.
 | `STAPH_BURST_ANIM_MULT` | 2.0x frame rate during the burst | `src/enemy.odin` |
 | `STAPH_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
 | `STAPH_IDLE_PINGPONG_FRAMES` | 4 frames of jitter either side of the holding frame | `src/enemy.odin` |
+| `STAPH_IDLE_ANGLE_STEP` | 1.5° per ping-pong step; rocks ±3° while holding | `src/enemy.odin` |
 | `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
 | `STAPH_DIVE_ANGLE_RATE` | 8.0 (short ease; higher snaps faster) | `src/enemy.odin` |
 | `STAPH_BURST_SPEED_MULT` | 2.0x movement speed during the burst | `src/enemy.odin` |

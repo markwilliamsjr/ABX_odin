@@ -15,6 +15,7 @@ STAPH_ENTRY_PAUSE :: 0.5
 STAPH_BURST_ANIM_MULT :: 2.0
 STAPH_IDLE_ANIM_MULT :: 0.5
 STAPH_IDLE_PINGPONG_FRAMES :: 4
+STAPH_IDLE_ANGLE_STEP :: 1.5 // degrees per ping-pong step; rocks ±3° while idling
 STAPH_FACING_MIN_SPEED :: 20.0
 STAPH_DIVE_ANGLE_RATE :: 8.0
 STAPH_BURST_SPEED_MULT :: 2.0
@@ -546,7 +547,14 @@ bacteria_hold_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 	case .Strep:
 		hot.angle = angle_approach(hot.angle, 0.0, 2.0, delta_time)
 	case .Staph:
-		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
+		if cold.idle_offset >= 0 {
+			// Rock the held sprite in step with the idle frame ping-pong.
+			hot.angle =
+				(f32(cold.idle_offset) - f32(STAPH_IDLE_PINGPONG_FRAMES) * 0.5) *
+				STAPH_IDLE_ANGLE_STEP
+		} else {
+			hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
+		}
 	case .Ecoli:
 		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
 	case .Pseudomonas:
