@@ -319,6 +319,11 @@ compute_line_layout :: proc(
 
 line_generate :: proc(base: ^BasicGenerationParams, params: LineParams) -> FormationResult {
 	line_layout := compute_line_layout(base.bounds, params, base.min_spacing)
+	if params.stagger {
+		// Stagger only reads across rows, so aim for two rows when the count allows.
+		line_layout.cols = clamp((base.count + 1) / 2, 1, line_layout.cols)
+		line_layout.max_count = line_layout.rows * line_layout.cols
+	}
 	placed := min(base.count, line_layout.max_count)
 	remaining := base.count - placed
 
@@ -414,15 +419,37 @@ arc_generate :: proc(
 	return FormationResult{placed = placed, remaining = remaining}
 }
 
-// Ring centered in the bounds; the radius is capped by half the band height so
-// it stays inside the band. Closed so the first and last points do not coincide.
+// Concentric closed ellipses, outer first, until the count is placed or a ring
+// cannot seat a point. Rings are one min_spacing apart. Multi-ring is kept even
+// when the outer ring alone seats the wave: region bounds are expected to
+// shrink with multi-region work, and then the inner rings carry the count.
 circle_generate :: proc(base: ^BasicGenerationParams, radius_fraction: f32) -> FormationResult {
-	r := min(base.bounds.width / 2, base.bounds.height / 2) * radius_fraction
+	rx := base.bounds.width / 2 * radius_fraction
+	ry := base.bounds.height / 2 * radius_fraction
 	center := sdl.FPoint {
 		x = base.bounds.x + base.bounds.width / 2,
 		y = base.bounds.y + base.bounds.height / 2,
 	}
-	return arc_generate(base, center, r, r, 0, 2 * math.PI, true)
+
+	ring_positions: [MAX_ENEMIES]sdl.FPoint
+	placed := 0
+	for rx > 0 && ry > 0 && placed < base.count && placed < MAX_ENEMIES {
+		ring := BasicGenerationParams {
+			bounds      = base.bounds,
+			min_spacing = base.min_spacing,
+			count       = base.count - placed,
+			positions   = &ring_positions,
+		}
+		result := arc_generate(&ring, center, rx, ry, 0, 2 * math.PI, true)
+		for i in 0 ..< result.placed {
+			base.positions[placed + i] = ring_positions[i]
+		}
+		placed += result.placed
+		rx -= base.min_spacing
+		ry -= base.min_spacing
+	}
+
+	return FormationResult{placed = placed, remaining = base.count - placed}
 }
 
 // Uniform lattice: one column count for every row, with a partial last row
@@ -437,9 +464,16 @@ grid_generate :: proc(base: ^BasicGenerationParams, params: GridParams) -> Forma
 	remaining := base.count - placed
 	if placed == 0 do return FormationResult{placed = 0, remaining = remaining}
 
-	cols := min(layout.cols, placed)
-	h_step := base.bounds.width / f32(cols + 1)
+	// Aspect-aware: aim for cells shaped like the band, then respect the rows
+	// the band height can hold.
+	cols := int(math.ceil(math.sqrt(f32(placed) * base.bounds.width / base.bounds.height)))
 	rows := (placed + cols - 1) / cols
+	if rows > layout.rows {
+		cols = (placed + layout.rows - 1) / layout.rows
+		rows = (placed + cols - 1) / cols
+	}
+	cols = clamp(cols, 1, placed)
+	h_step := base.bounds.width / f32(cols + 1)
 	v_step := base.bounds.height / f32(rows + 1)
 
 	for i in 0 ..< placed {

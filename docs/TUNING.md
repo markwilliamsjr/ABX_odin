@@ -74,7 +74,8 @@ first pass and needs testing; the probability and lull tables are tuned by feel.
 |---|---|---|
 | `FORMATION_WEIGHTS` | per block 0–4 (Line/V/Semi/Circle/Grid/Stag/Sine): 900/100/0/0/0/0/0, 700/150/150/0/0/0/0, 550/150/150/150/0/0/0, 450/130/130/130/80/80/0, 400/110/110/110/90/90/90 | `src/level.odin` |
 | `FORMATION_SPACING_GAP` | 4 logical px added to the widest unlocked sprite; open tuning | `src/enemy.odin` |
-| Semicircle/circle radius fraction | seeded 0.6–1.0 | `src/level.odin` |
+| Semicircle/circle radius fraction | seeded 0.6–1.0; scales both ellipse axes | `src/level.odin` |
+| Circle ring gap | `min_spacing` (radial) | `src/procedural.odin` |
 | Sine amplitude fraction / frequency | seeded 0.5–1.0 / 1.0–2.0 | `src/level.odin` |
 
 Formation spacing is derived per wave: the widest `width`/`height` among the

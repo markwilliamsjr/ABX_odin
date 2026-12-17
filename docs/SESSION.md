@@ -40,11 +40,9 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. Fix the grid columns (aspect-aware) and staggered rows, re-run the
-   seven-layout visual pass, then tick 3A.2.
-2. 3A.6 multi-ring circle, 3A.7 filled V, and 3A.8 composite formations (frame
+1. 3A.6 multi-ring circle, 3A.7 filled V, and 3A.8 composite formations (frame
    + core layers). Plans are in `plans/`.
-3. Occupancy tuning when representative play exists (see `TUNING.md`).
+2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
 
@@ -71,6 +69,15 @@ The settled 3A.1 model:
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-17: 3A.6 in the tree: circle rings are now ellipses over the band with
+  a `min_spacing` radial gap, and multi-ring stays for the smaller region bounds
+  planned in 3A.3. The level-10 circle wave places 23 (was 13). Visual check
+  pending.
+
+- 2026-12-16: 3A.2 closed. The seven layouts were visually checked; grid
+  columns are aspect-aware with a row-capacity fallback, and staggered spans at
+  least two rows. The circle shortfall stays until 3A.6 multi-ring.
 
 - 2026-12-16: 3A.1 step 7 verification via debug overrides. Confirmed: fill
   activates only after `spawn_finished`; the seat fraction fires on the
@@ -114,5 +121,6 @@ The settled 3A.1 model:
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
 - Current step plan: `plans/3A.6-multi-ring-circle.md`,
-  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md` (the 3A.2 fixes
+  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md`,
+  `plans/3A.3-multiple-formations.md` (the 3A.2 fixes
   have no plan file)
