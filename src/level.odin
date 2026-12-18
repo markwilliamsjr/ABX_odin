@@ -85,7 +85,6 @@ Wave :: struct {
 	telegraph_ticks:                                                                        int,
 	handoff_started:                                                                        bool,
 	formation_params:                                                                       FormationParams,
-	formation_bounds:                                                                       FormationBounds,
 	borrowed_count:                                                                         int,
 	borrowed:                                                                               [MAX_ENEMIES]BorrowedSlot,
 	// Slot was spawned and its owner is still in play. Cleared on kill and flee.
@@ -132,6 +131,7 @@ wave_init :: proc(
 	enemy_count, level: int,
 	wave_index: int,
 	flee_prohibited: bool,
+	region_count: int,
 ) {
 	wave.index = wave_index
 	wave.level = level
@@ -174,7 +174,6 @@ wave_init :: proc(
 	seat_rng := runtime.default_random_generator(&seat_rng_state)
 	wave.seat_permille = seat_permille_picker(wave.level, seat_rng)
 
-	region_size, region_count := compute_formation_bounds(wp)
 	wave.region_count = region_count
 
 	entry_rules: EntryRules
@@ -195,8 +194,6 @@ wave_init :: proc(
 	if !entry_ok {
 		// TODO added fall back
 	}
-
-	wave.formation_bounds = region_size[0]
 
 	for i in 0 ..< region_count {
 		wave.region_start[i] = entry_point_result.start_points[i]
@@ -284,6 +281,7 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 			level_number,
 			i,
 			level.flee_prohibited,
+			level.region_count,
 		)
 		if level.overrides.mode != .None {
 			level.wave[i].handoff_mode =
@@ -375,32 +373,113 @@ wave_activate :: proc(level: ^Level, index: int) {
 		wave.formation_params = formation_params_picker(wave.level, wave.index, formation_rng)
 	}
 
-	base := BasicGenerationParams {
-		bounds      = wave.formation_bounds,
-		min_spacing = bacteria_formation_spacing(wave.species_unlocked),
-		count       = wave.enemy_count,
-		positions   = &wave.formation_positions[0],
-	}
-	result := generate_formation(&base, wave.formation_params)
+	spacing := bacteria_formation_spacing(wave.species_unlocked)
 
-	for i in 0 ..< wave.region_count {
-		wave.region_enemy_count[i] = result.placed
+	// Probe each region's capacity for this wave's formation kind, then split
+	// the wave count across regions proportional to capacity.
+	scratch: [MAX_ENEMIES]sdl.FPoint
+	capacities: [MAX_REGIONS]int
+	total_capacity := 0
+	for r in 0 ..< wave.region_count {
+		probe := BasicGenerationParams {
+			bounds      = level.regions[r],
+			min_spacing = spacing,
+			count       = MAX_ENEMIES,
+			positions   = &scratch,
+		}
+		capacities[r] = generate_formation(&probe, wave.formation_params).placed
+		total_capacity += capacities[r]
+	}
+	shares := split_region_counts(
+		wave.enemy_count,
+		capacities,
+		wave.region_count,
+		total_capacity,
+	)
+
+	for r in 0 ..< wave.region_count {
+		wave.region_enemy_count[r] = 0
+		if shares[r] == 0 do continue
+		base := BasicGenerationParams {
+			bounds      = level.regions[r],
+			min_spacing = spacing,
+			count       = shares[r],
+			positions   = &wave.formation_positions[r],
+		}
+		placed := generate_formation(&base, wave.formation_params).placed
+		wave.region_enemy_count[r] = placed
+		fmt.printfln(
+			"[wave %v] region %v: cap=%v share=%v placed=%v",
+			wave.index,
+			r,
+			capacities[r],
+			shares[r],
+			placed,
+		)
 	}
 
 	if wave.handoff_mode == .Fill && wave.borrowed_count > 0 {
-		n := min(wave.borrowed_count, wave.enemy_count)
-		for i in 0 ..< n {
-			wave.formation_positions[0][i] = wave.borrowed[i].position
+		// Seat borrowed destinations in spawn order: region 0's slots first,
+		// then region 1's, until the borrowed list or the slots run out.
+		b := 0
+		limit := min(wave.borrowed_count, wave.enemy_count)
+		for r in 0 ..< wave.region_count {
+			seated := 0
+			for s in 0 ..< wave.region_enemy_count[r] {
+				if b >= limit do break
+				wave.formation_positions[r][s] = wave.borrowed[b].position
+				b += 1
+				seated += 1
+			}
+			if seated > 0 {
+				fmt.printfln("[wave %v] fill region %v: seated=%v", wave.index, r, seated)
+			}
+			if b >= limit do break
 		}
-		wave.region_enemy_count[0] = max(wave.region_enemy_count[0], n)
+		if b < limit {
+			fmt.printfln("[wave %v] fill: dropped %v borrowed (no slots)", wave.index, limit - b)
+		}
 	}
 
 	fmt.printfln(
-		"[wave %v] activate placed=%v borrowed=%v",
+		"[wave %v] activate regions=%v total=%v borrowed=%v",
 		wave.index,
-		result.placed,
+		wave.region_count,
+		wave.enemy_count,
 		wave.borrowed_count,
 	)
+}
+
+// Split `total` across regions proportional to capacity with largest
+// remainder. Ties go to the lowest region index, and a share never exceeds a
+// region's capacity; when capacity runs out the level's shortfall log explains
+// the rest.
+split_region_counts :: proc(
+	total: int,
+	capacities: [MAX_REGIONS]int,
+	region_count, total_capacity: int,
+) -> (shares: [MAX_REGIONS]int) {
+	if total_capacity <= 0 do return
+	remainders: [MAX_REGIONS]int
+	assigned := 0
+	for r in 0 ..< region_count {
+		exact := total * capacities[r]
+		shares[r] = exact / total_capacity
+		remainders[r] = exact % total_capacity
+		assigned += shares[r]
+	}
+	for assigned < total {
+		best := -1
+		for r in 0 ..< region_count {
+			if shares[r] >= capacities[r] do continue
+			if best == -1 || remainders[r] > remainders[best] do best = r
+		}
+		if best == -1 do break
+		shares[best] += 1
+		remainders[best] = -1
+		assigned += 1
+	}
+	return
 }
 
 next_unspawned_wave :: proc(level: ^Level, after: int) -> int {

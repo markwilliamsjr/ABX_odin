@@ -51,12 +51,6 @@ The settled 3A.1 model:
 - `dive_delay` is never assigned in `level_to_params`, so `dive_delay_ticks` is
   0 and the first dive shares the formation tick. Dive scheduling is also
   motion-coupled through `max_simult_divers`; Phase 6 owns dive behavior.
-- `wave_activate` writes `region_enemy_count[i] = result.placed` for every
-  region, i.e. the full total into each. Correct while `compute_formation_bounds`
-  returns 1; wrong when it returns more.
-- `wave_activate` also writes borrowed fill slots into `formation_positions[0]`
-  regardless of the borrowed region; same one-region caveat as
-  `region_enemy_count`.
 - Fill shrink clamps a target wave to `MAX_ENEMIES` and drops any overflow; the
   budget-vs-pool relationship is a later-level tuning question.
 - `LEVEL_TRANSITION_TICKS` is a temporary five-second hold, and the transition
@@ -69,6 +63,12 @@ The settled 3A.1 model:
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-17: 3A.3a-b2: seeded BSP regions now drive spawning. Per-region
+  formations and capacity-proportional counts, and fill waves seat borrowed
+  destinations across regions in spawn order. Entry points are per region but
+  not yet matched to the region's side (3A.3c), and formation kinds are still
+  one per wave (3A.3d).
 
 - 2026-12-17: 3A.6 in the tree: circle rings are now ellipses over the band with
   a `min_spacing` radial gap, and multi-ring stays for the smaller region bounds

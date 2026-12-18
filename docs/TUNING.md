@@ -86,6 +86,20 @@ high-count waves can log a spawn shortfall until multi-ring/multi-region work.
 First pass; change during testing. Line stays the plurality and each block
 unlocks a silhouette.
 
+## Regions
+
+| Constant | Current | Where |
+|---|---|---|
+| Region count | `clamp((level - 1) / 5 + 1, 1, MAX_REGIONS)` | `src/procedural.odin` |
+| Axis weight | 650 permille to split the longer side | `src/procedural.odin` |
+| Split ratio | 0.25–0.75; sliver 0.10–0.25 at 200 permille | `src/procedural.odin` |
+| Region gap | 0.5 × `min_spacing` | `src/procedural.odin` |
+| Minimum region | one `min_spacing` per dimension and seats 2 in a line | `src/procedural.odin` |
+
+The region layout is drawn once per level from `(level_seed, .Level, 1)`. The
+count split across regions is proportional to capacity with largest remainder,
+so small waves can leave a region empty.
+
 ## Bacteria behavior
 
 | Constant | Current | Where |
