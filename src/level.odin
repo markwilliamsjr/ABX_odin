@@ -9,6 +9,8 @@ import sdl "vendor:sdl2"
 // ---- Constants ----
 
 ENTRY_POINT_COUNT :: 15
+ENTRY_SIDE_WEIGHT_SCALE :: 1_000_000
+ENTRY_SIDE_DIST_FLOOR :: 1_000
 FLEE_THRESHOLD_PER_BUFF :: 50
 MODE_FILL_PERMILLE :: [5]int{1000, 800, 650, 500, 400}
 SEAT_BASE_PERMILLE :: [5]int{900, 725, 650, 575, 500}
@@ -132,6 +134,7 @@ wave_init :: proc(
 	wave_index: int,
 	flee_prohibited: bool,
 	region_count: int,
+	region_bounds: []FormationBounds,
 ) {
 	wave.index = wave_index
 	wave.level = level
@@ -178,7 +181,7 @@ wave_init :: proc(
 
 	entry_rules: EntryRules
 
-	if level <= 2 {
+	if level <= 2 && region_count == 1 {
 		entry_rules = EntryRules {
 			available_points = ENTRY_POINTS[2:3],
 			count            = region_count,
@@ -186,17 +189,39 @@ wave_init :: proc(
 	} else {
 		entry_rules = EntryRules {
 			available_points = ENTRY_POINTS[:],
+			region_bounds    = region_bounds,
 			count            = region_count,
 		}
 	}
 
+	if entry_rules.count > len(entry_rules.available_points) {
+		fmt.printfln(
+			"[wave %v] entry guard: %v region(s), %v entry point(s)",
+			wave.index,
+			region_count,
+			len(entry_rules.available_points),
+		)
+		entry_rules.count = len(entry_rules.available_points)
+	}
+
 	entry_point_result, entry_ok := generate_entry_points(entry_rng, entry_rules)
 	if !entry_ok {
-		// TODO added fall back
+		fmt.printfln("[wave %v] entry fallback: top-center", wave.index)
 	}
 
 	for i in 0 ..< region_count {
-		wave.region_start[i] = entry_point_result.start_points[i]
+		start := ENTRY_POINTS[2]
+		if i < entry_point_result.count {
+			start = entry_point_result.start_points[i]
+		}
+		wave.region_start[i] = start
+		fmt.printfln(
+			"[wave %v] region %v entry=(%v, %v)",
+			wave.index,
+			i,
+			start.x,
+			start.y,
+		)
 	}
 
 	wave.path = wp.path_type
@@ -282,6 +307,7 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 			i,
 			level.flee_prohibited,
 			level.region_count,
+			level.regions[:level.region_count],
 		)
 		if level.overrides.mode != .None {
 			level.wave[i].handoff_mode =
@@ -752,16 +778,45 @@ generate_entry_points :: proc(
 		return {}, false
 	}
 	pool := make([]int, len(rules.available_points), context.temp_allocator)
+	weights := make([]int, len(rules.available_points), context.temp_allocator)
 	for i in 0 ..< len(pool) do pool[i] = i
 	remaining := len(pool)
+	match_sides := rules.count > 1 && len(rules.region_bounds) >= rules.count
 
 	for i in 0 ..< rules.count {
-		r := rand.int_max(remaining, rng)
-		chosen := pool[r]
-		pool[r] = pool[remaining - 1]
+		chosen: int
+		if match_sides {
+			bounds := rules.region_bounds[i]
+			center_x := bounds.x + bounds.width * 0.5
+			center_y := bounds.y + bounds.height * 0.5
+
+			total := 0
+			for j in 0 ..< remaining {
+				point := rules.available_points[pool[j]]
+				dx := point.x - center_x
+				dy := point.y - center_y
+				dist2 := int(dx * dx + dy * dy)
+				total += max(1, ENTRY_SIDE_WEIGHT_SCALE / (ENTRY_SIDE_DIST_FLOOR + dist2))
+				weights[j] = total // prefix sum for the roll
+			}
+
+			roll := rand.int_range(0, total, rng)
+			chosen = remaining - 1
+			for j in 0 ..< remaining {
+				if roll < weights[j] {
+					chosen = j
+					break
+				}
+			}
+		} else {
+			chosen = rand.int_max(remaining, rng)
+		}
+
+		point := pool[chosen]
+		pool[chosen] = pool[remaining - 1]
 		remaining -= 1
 
-		result.start_points[i] = rules.available_points[chosen]
+		result.start_points[i] = rules.available_points[point]
 	}
 	result.count = rules.count
 	return result, true

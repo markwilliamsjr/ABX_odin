@@ -58,6 +58,7 @@ FormationResult :: struct {
 
 EntryRules :: struct {
 	available_points: []sdl.FPoint,
+	region_bounds:    []FormationBounds,
 	count:            int,
 }
 
@@ -537,13 +538,16 @@ v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
 	capacity := 1 + 2 * per_arm
 	placed := min(base.count, capacity, MAX_ENEMIES)
 	remaining := base.count - placed
+	// Spread the actual points over the arm instead of packing them at
+	// min_spacing from the apex, but never closer than min_spacing.
+	step := max(base.min_spacing, arm_length / f32(max(placed / 2, 1)))
 
 	for i in 0 ..< placed {
 		if i == 0 {
 			base.positions[i] = apex
 			continue
 		}
-		k := f32((i - 1) / 2 + 1) * base.min_spacing / arm_length
+		k := f32((i - 1) / 2 + 1) * step / arm_length
 		dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
 		base.positions[i] = {
 			apex.x + dir * half_width * k,
