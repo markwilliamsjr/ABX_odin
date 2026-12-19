@@ -301,10 +301,10 @@ cross-references in the other docs.
       returners use the same score. Relational placement is Phase 6.
 - [ ] **3A.5 Dynamic feel** — seed-pick entry path types, raise simultaneous
       divers, and hand off motion work to Phase 6.
-- [ ] **3A.6 Multi-ring circle** — concentric closed elliptical rings over the
+- [X] **3A.6 Multi-ring circle** — concentric closed elliptical rings over the
       band, outer first, until the count is placed or a ring cannot seat a
-      point; removes the circle shortfall. Implemented; visual check pending.
-      Plan: [[file:plans/3A.6-multi-ring-circle.md][3A.6 implementation steps]].
+      point; removes the circle shortfall.
+      Plan: [[file:plans/archive/3A.6-multi-ring-circle.md][3A.6 implementation steps (archived)]].
 - [ ] **3A.7 Filled V** — nested V outlines, outer first, so a V wave fills its
       wedge instead of drawing one outline.
       Plan: [[file:plans/3A.7-filled-v.md][3A.7 implementation steps]].

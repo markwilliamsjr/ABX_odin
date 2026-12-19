@@ -4,10 +4,10 @@ Last updated: 2026-12-18
 
 ## Now
 
-Phase 3A (wave cadence and formations). 3A.1, 3A.2, and 3A.3 are verified and
-ticked; 3A.6 is implemented and awaits a visual pass. Sustained occupancy is a
-tuning item, not a gate: it is not measurable until representative play exists,
-so it is tracked in `TUNING.md` rather than blocking the phase.
+Phase 3A (wave cadence and formations). 3A.1, 3A.2, 3A.3, and 3A.6 are verified
+and ticked. Sustained occupancy is a tuning item, not a gate: it is not
+measurable until representative play exists, so it is tracked in `TUNING.md`
+rather than blocking the phase.
 
 The settled 3A.1 model:
 
@@ -40,8 +40,8 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. 3A.6 multi-ring circle, 3A.7 filled V, and 3A.8 composite formations (frame
-   + core layers). Plans are in `plans/`.
+1. 3A.7 filled V and 3A.8 composite formations (frame + core layers). Plans are
+   in `plans/`.
 2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
@@ -63,6 +63,10 @@ The settled 3A.1 model:
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-18: 3A.6 verified and closed. Multi-ring circles place the full wave
+  per region (level 10: 23/23 across two regions; level 4: 11/11), with rings
+  reading even and staying inside the band.
 
 - 2026-12-18: 3A.3 closed. Entry points are side-matched per region by squared
   distance (single-region waves keep the uniform draw), each region draws its
@@ -126,6 +130,5 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plans: `plans/3A.6-multi-ring-circle.md`,
-  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md` (the 3A.2
-  fixes have no plan file)
+- Current step plans: `plans/3A.7-filled-v.md`,
+  `plans/3A.8-composite-formations.md` (the 3A.2 fixes have no plan file)
