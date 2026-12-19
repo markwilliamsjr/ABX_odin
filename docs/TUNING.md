@@ -76,6 +76,7 @@ first pass and needs testing; the probability and lull tables are tuned by feel.
 | `FORMATION_SPACING_GAP` | 4 logical px added to the widest unlocked sprite; open tuning | `src/enemy.odin` |
 | Semicircle/circle radius fraction | seeded 0.6–1.0; scales both ellipse axes | `src/level.odin` |
 | Circle ring gap | `min_spacing` (radial) | `src/procedural.odin` |
+| V ring gap | `min_spacing` (perpendicular) | `src/procedural.odin` |
 | Sine amplitude fraction / frequency | seeded 0.5–1.0 / 1.0–2.0 | `src/level.odin` |
 | Region kind filter | literal: a kind must seat at least one; consider capacity weighting | `src/level.odin` |
 
@@ -96,7 +97,11 @@ unlocks a silhouette.
 | Split ratio | 0.25–0.75; sliver 0.10–0.25 at 200 permille | `src/procedural.odin` |
 | Region gap | 0.5 × `min_spacing` | `src/procedural.odin` |
 | Minimum region | one `min_spacing` per dimension and seats 2 in a line | `src/procedural.odin` |
+| Formation band height | 25/30/35/40/50% of screen height by 5-level block | `src/procedural.odin` |
 | Entry side weight | `1_000_000 / (1_000 + dist²)` per available point | `src/level.odin` |
+
+The band grows in stair steps every five levels, from the top quarter to the top
+half of the screen; `BAND_HEIGHT_PERMILLE` is a first pass and is tuned by feel.
 
 The region layout is drawn once per level from `(level_seed, .Level, 1)`. The
 count split across regions is proportional to capacity with largest remainder,

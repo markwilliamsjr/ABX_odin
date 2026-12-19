@@ -1,13 +1,15 @@
 # Current Session
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ## Now
 
-Phase 3A (wave cadence and formations). 3A.1, 3A.2, 3A.3, and 3A.6 are verified
-and ticked. Sustained occupancy is a tuning item, not a gate: it is not
-measurable until representative play exists, so it is tracked in `TUNING.md`
-rather than blocking the phase.
+Phase 3A (wave cadence and formations). 3A.1, 3A.2, 3A.3, 3A.6, and 3A.7 are
+verified and ticked; 3A.8 (composite formations) is next. The formation band
+now grows in stair steps with level, so later levels have more room. Sustained
+occupancy is a tuning item, not a gate: it is not measurable until
+representative play exists, so it is tracked in `TUNING.md` rather than
+blocking the phase.
 
 The settled 3A.1 model:
 
@@ -40,8 +42,7 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. 3A.7 filled V and 3A.8 composite formations (frame + core layers). Plans are
-   in `plans/`.
+1. 3A.8 composite formations (frame + core layers). Plan is in `plans/`.
 2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
@@ -64,6 +65,13 @@ The settled 3A.1 model:
 
 ## Recently landed
 
+- 2026-12-19: Debug aids: per-region tints under the entities (follows the debug
+  toggle), the overlay panel moved to a bottom-right square, and the run seed
+  logged at startup for replay with `--seed`.
+- 2026-12-19: Formation band height now stair-steps by 5-level block, 25% to
+  50% of screen height; `BAND_HEIGHT_PERMILLE` is recorded in `TUNING.md`.
+- 2026-12-19: 3A.7 verified and closed. Nested V rings fill the wedge outer
+  first, `min_spacing` apart perpendicular, each ring spread when not full.
 - 2026-12-18: 3A.6 verified and closed. Multi-ring circles place the full wave
   per region (level 10: 23/23 across two regions; level 4: 11/11), with rings
   reading even and staying inside the band.
@@ -130,5 +138,5 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plans: `plans/3A.7-filled-v.md`,
-  `plans/3A.8-composite-formations.md` (the 3A.2 fixes have no plan file)
+- Current step plan: `plans/3A.8-composite-formations.md` (the 3A.2 fixes have
+  no plan file)
