@@ -1,13 +1,13 @@
 # Current Session
 
-Last updated: 2026-12-16
+Last updated: 2026-12-18
 
 ## Now
 
-Phase 3A (wave cadence and formations). 3A.1 is verified and ticked; 3A.2 (real
-formation layouts) is implemented and awaits a visual pass. Sustained occupancy
-is a tuning item, not a gate: it is not measurable until representative play
-exists, so it is tracked in `TUNING.md` rather than blocking the phase.
+Phase 3A (wave cadence and formations). 3A.1, 3A.2, and 3A.3 are verified and
+ticked; 3A.6 is implemented and awaits a visual pass. Sustained occupancy is a
+tuning item, not a gate: it is not measurable until representative play exists,
+so it is tracked in `TUNING.md` rather than blocking the phase.
 
 The settled 3A.1 model:
 
@@ -63,6 +63,12 @@ The settled 3A.1 model:
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-18: 3A.3 closed. Entry points are side-matched per region by squared
+  distance (single-region waves keep the uniform draw), each region draws its
+  own formation kind filtered to kinds that seat at least one, formation fit
+  probes use `(wave_seed, .Formation, 1)`, and V points spread along the arm
+  when below capacity.
 
 - 2026-12-17: 3A.3a-b2: seeded BSP regions now drive spawning. Per-region
   formations and capacity-proportional counts, and fill waves seat borrowed
@@ -120,7 +126,6 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plan: `plans/3A.6-multi-ring-circle.md`,
-  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md`,
-  `plans/3A.3-multiple-formations.md` (the 3A.2 fixes
-  have no plan file)
+- Current step plans: `plans/3A.6-multi-ring-circle.md`,
+  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md` (the 3A.2
+  fixes have no plan file)
