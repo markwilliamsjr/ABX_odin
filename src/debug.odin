@@ -59,19 +59,26 @@ debug_update :: proc(debug: ^Debug, delta_time: f32) {
 }
 
 // ---- RENDER ----
+// Small square diagnostic panel; tune the size here.
+DEBUG_PANEL_SIZE :: SCREEN_WIDTH / 3
+DEBUG_PANEL_MARGIN :: 8
+DEBUG_PANEL_PADDING :: 6
+
 debug_render :: proc(debug: ^Debug, assets: ^Assets, world: ^World, renderer: ^sdl.Renderer) {
 	if !debug.debug_enabled do return
 
-	// Draw debug background
+	// Draw debug background: a square in the bottom-right corner.
 	sdl.SetRenderDrawBlendMode(renderer, .BLEND)
 	sdl.SetRenderDrawColor(renderer, 10, 10, 10, 220)
-	rect := sdl.Rect {
-		x = 10,
-		y = 10,
-		w = (SCREEN_WIDTH / 3),
-		h = SCREEN_HEIGHT - 20,
+	panel := sdl.Rect {
+		x = SCREEN_WIDTH - DEBUG_PANEL_SIZE - DEBUG_PANEL_MARGIN,
+		y = SCREEN_HEIGHT - DEBUG_PANEL_SIZE - DEBUG_PANEL_MARGIN,
+		w = DEBUG_PANEL_SIZE,
+		h = DEBUG_PANEL_SIZE,
 	}
-	sdl.RenderFillRect(renderer, &rect)
+	sdl.RenderFillRect(renderer, &panel)
+	text_x := panel.x + DEBUG_PANEL_PADDING
+	text_y := panel.y + DEBUG_PANEL_PADDING
 
 	// Draw FPS
 	if debug.prev_fps != debug.fps || debug.fps_texture == nil {
@@ -84,8 +91,8 @@ debug_render :: proc(debug: ^Debug, assets: ^Assets, world: ^World, renderer: ^s
 			fps_text,
 			&debug.fps_texture,
 			&debug.fps_rect,
-			15,
-			15,
+			text_x,
+			text_y,
 		)
 		debug.prev_fps = debug.fps
 	}
@@ -102,8 +109,8 @@ debug_render :: proc(debug: ^Debug, assets: ^Assets, world: ^World, renderer: ^s
 			game_state_text,
 			&debug.game_state_texture,
 			&debug.game_state_rect,
-			15,
-			15 + debug.fps_rect.h,
+			text_x,
+			text_y + debug.fps_rect.h,
 		)
 		debug.prev_game_state = world.state
 	}
@@ -124,8 +131,8 @@ debug_render :: proc(debug: ^Debug, assets: ^Assets, world: ^World, renderer: ^s
 			wave_count_text,
 			&debug.wave_count_texture,
 			&debug.wave_count_rect,
-			15,
-			15 + debug.fps_rect.h + debug.game_state_rect.h,
+			text_x,
+			text_y + debug.fps_rect.h + debug.game_state_rect.h,
 		)
 		debug.prev_wave_count = world.level.wave_count
 	}
@@ -149,10 +156,46 @@ debug_render :: proc(debug: ^Debug, assets: ^Assets, world: ^World, renderer: ^s
 			threshold_permille_text,
 			&debug.threshold_permille_texture,
 			&debug.threshold_permille_rect,
-			15,
-			15 + debug.fps_rect.h + debug.game_state_rect.h + debug.wave_count_rect.h,
+			text_x,
+			text_y + debug.fps_rect.h + debug.game_state_rect.h + debug.wave_count_rect.h,
 		)
 		debug.prev_threshold_permille = world.level.wave[current].threshold_permille
 	}
 	sdl.RenderCopy(renderer, debug.threshold_permille_texture, nil, &debug.threshold_permille_rect)
+}
+
+// ---- REGION OVERLAY ----
+
+REGION_TINT_ALPHA :: 60 // light enough to read the playfield through it
+
+// One hue per region so neighbours read apart; wraps past MAX_REGIONS.
+REGION_TINT :: [MAX_REGIONS][3]u8 {
+	{232, 59, 59},   // red
+	{59, 130, 232},  // blue
+	{60, 200, 90},   // green
+	{232, 180, 59},  // amber
+	{180, 59, 232},  // purple
+	{59, 214, 214},  // cyan
+	{232, 120, 59},  // orange
+	{160, 232, 59},  // lime
+	{232, 59, 160},  // pink
+	{140, 140, 140}, // grey
+}
+
+// Tints each active region under the entities. Debug-only; the debug UI will
+// own a toggle for it (Phase 4A).
+debug_render_regions :: proc(level: ^Level, renderer: ^sdl.Renderer) {
+	tints := REGION_TINT // constants cannot be indexed at runtime
+	sdl.SetRenderDrawBlendMode(renderer, .BLEND)
+	for r in 0 ..< level.region_count {
+		tint := tints[r]
+		sdl.SetRenderDrawColor(renderer, tint[0], tint[1], tint[2], REGION_TINT_ALPHA)
+		rect := sdl.Rect {
+			x = i32(level.regions[r].x),
+			y = i32(level.regions[r].y),
+			w = i32(level.regions[r].width),
+			h = i32(level.regions[r].height),
+		}
+		sdl.RenderFillRect(renderer, &rect)
+	}
 }

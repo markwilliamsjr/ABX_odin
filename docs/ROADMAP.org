@@ -291,23 +291,23 @@ cross-references in the other docs.
       grid columns are aspect-aware (with a row-capacity fallback) and
       staggered spans at least two rows. The circle shortfall is expected until
       multi-ring (3A.6).
-- [ ] **3A.3 Multiple formations per wave** — ~compute_formation_bounds~ returns
+- [X] **3A.3 Multiple formations per wave** — ~compute_formation_bounds~ returns
       N regions (seeded BSP, one region per five levels); per-region counts;
       entry points gated by level. Region bounds are sized by capacity so a
       wave only spawns into an area it fits in.
-      Plan: [[file:plans/3A.3-multiple-formations.md][3A.3 implementation steps]].
+      Plan: [[file:plans/archive/3A.3-multiple-formations.md][3A.3 implementation steps (archived)]].
 - [ ] **3A.4 Position-based species placement** — front means closer to the
       player. Use a continuous depth score with a preferred depth per species;
       returners use the same score. Relational placement is Phase 6.
 - [ ] **3A.5 Dynamic feel** — seed-pick entry path types, raise simultaneous
       divers, and hand off motion work to Phase 6.
-- [ ] **3A.6 Multi-ring circle** — concentric closed elliptical rings over the
+- [X] **3A.6 Multi-ring circle** — concentric closed elliptical rings over the
       band, outer first, until the count is placed or a ring cannot seat a
-      point; removes the circle shortfall. Implemented; visual check pending.
-      Plan: [[file:plans/3A.6-multi-ring-circle.md][3A.6 implementation steps]].
-- [ ] **3A.7 Filled V** — nested V outlines, outer first, so a V wave fills its
+      point; removes the circle shortfall.
+      Plan: [[file:plans/archive/3A.6-multi-ring-circle.md][3A.6 implementation steps (archived)]].
+- [X] **3A.7 Filled V** — nested V outlines, outer first, so a V wave fills its
       wedge instead of drawing one outline.
-      Plan: [[file:plans/3A.7-filled-v.md][3A.7 implementation steps]].
+      Plan: [[file:plans/archive/3A.7-filled-v.md][3A.7 implementation steps (archived)]].
 - [ ] **3A.8 Composite formations** — up to four nested layers (frame + core)
       with carve-outs and a capacity-proportional split; seeded pattern table
       plus a ~--formation grid+circle~ override.

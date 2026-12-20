@@ -22,6 +22,9 @@ REGION_SLIVER_MIN_PERMILLE :: 100
 REGION_SLIVER_MAX_PERMILLE :: 250
 REGION_GAP_FRACTION :: 0.5 // of min_spacing, between regions
 MIN_REGION_ENEMIES :: 2 // a child must seat this many in a line
+// Formation band height by 5-level block: the arena grows in steps from the
+// top quarter to the top half of the screen. Tune in TUNING.md.
+BAND_HEIGHT_PERMILLE :: [5]int{250, 300, 350, 400, 500}
 
 // ---- Types ----
 PathType :: enum {
@@ -58,6 +61,7 @@ FormationResult :: struct {
 
 EntryRules :: struct {
 	available_points: []sdl.FPoint,
+	region_bounds:    []FormationBounds,
 	count:            int,
 }
 
@@ -181,6 +185,7 @@ level_to_params :: proc(level: int) -> WaveParams {
 		path_type = .Line_Ish,
 		formation_params = LineParams{max_per_row = -1, row_spacing_fraction = 1.0},
 		diver_selection_rule = .First_Found,
+		level = level,
 	}
 	wp.speed_scalar = 1.0 + f32(block_number) * 0.2 + f32(level_in_block) * 0.1
 	return wp
@@ -524,8 +529,8 @@ sine_generate :: proc(base: ^BasicGenerationParams, params: SineParams) -> Forma
 	return FormationResult{placed = placed, remaining = remaining}
 }
 
-// V wedge: apex at bottom-center, arms to the top corners, filled outward from
-// the apex alternating arms.
+// V wedge: apex at bottom-center, arms to the top corners. Rings are nested V
+// outlines, outer first, one min_spacing apart perpendicular to the arms.
 v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
 	apex := sdl.FPoint {
 		x = base.bounds.x + base.bounds.width / 2,
@@ -533,25 +538,47 @@ v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
 	}
 	half_width := base.bounds.width / 2
 	arm_length := math.sqrt(half_width * half_width + base.bounds.height * base.bounds.height)
-	per_arm := int(arm_length / base.min_spacing)
-	capacity := 1 + 2 * per_arm
-	placed := min(base.count, capacity, MAX_ENEMIES)
-	remaining := base.count - placed
+	if arm_length <= 0 || base.bounds.height <= 0 {
+		return FormationResult{placed = 0, remaining = base.count}
+	}
+	sin_half := half_width / arm_length
+	// Vertical apex rise that puts adjacent arm lines min_spacing apart.
+	ring_step := base.min_spacing / sin_half
 
-	for i in 0 ..< placed {
-		if i == 0 {
-			base.positions[i] = apex
-			continue
+	placed := 0
+	ring := 0
+	for placed < base.count && placed < MAX_ENEMIES {
+		ring_apex_y := apex.y - f32(ring) * ring_step
+		if ring_apex_y <= base.bounds.y do break
+		// Length of this ring's arm before it leaves the band.
+		arm := (ring_apex_y - base.bounds.y) * arm_length / base.bounds.height
+		if arm < base.min_spacing do break
+
+		ring_capacity := 1 + 2 * int(arm / base.min_spacing)
+		ring_count := min(base.count - placed, ring_capacity)
+		// Spread the ring's points over the arm when it is not full, and keep
+		// the two arms at least min_spacing apart at equal distance.
+		step := max(base.min_spacing, arm / f32(max(ring_count / 2, 1)))
+		step = max(step, base.min_spacing / (2 * sin_half))
+		step = min(step, arm)
+
+		for i in 0 ..< ring_count {
+			if i == 0 {
+				base.positions[placed] = {apex.x, ring_apex_y}
+			} else {
+				k := f32((i - 1) / 2 + 1) * step / arm_length
+				dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
+				base.positions[placed] = {
+					apex.x + dir * half_width * k,
+					ring_apex_y - base.bounds.height * k,
+				}
+			}
+			placed += 1
 		}
-		k := f32((i - 1) / 2 + 1) * base.min_spacing / arm_length
-		dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
-		base.positions[i] = {
-			apex.x + dir * half_width * k,
-			apex.y - base.bounds.height * k,
-		}
+		ring += 1
 	}
 
-	return FormationResult{placed = placed, remaining = remaining}
+	return FormationResult{placed = placed, remaining = base.count - placed}
 }
 
 compute_formation_bounds :: proc(
@@ -560,11 +587,12 @@ compute_formation_bounds :: proc(
 	region_size: [MAX_REGIONS]FormationBounds,
 	region_count: int,
 ) {
+	band_heights := BAND_HEIGHT_PERMILLE
 	region_size[0] = FormationBounds {
 		x      = f32(SCREEN_WIDTH) * 0.1,
 		y      = f32(SCREEN_HEIGHT) * 0.05,
 		width  = f32(SCREEN_WIDTH) * 0.8,
-		height = f32(SCREEN_HEIGHT) * 0.25,
+		height = f32(SCREEN_HEIGHT) * f32(band_heights[min((wp.level - 1) / 5, 4)]) / 1000,
 	}
 	region_count = 1
 	return region_size, region_count
