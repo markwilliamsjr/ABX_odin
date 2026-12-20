@@ -35,6 +35,21 @@ MAX_REGIONS :: 10
 
 LEVEL_TRANSITION_TICKS :: 5 * TICK_RATE // TEMP UNTIL SKILL TREE
 
+IDLE_BOB_AMPLITUDE :: 2.0  // pixels
+IDLE_BOB_PERIOD :: 2.5     // seconds per full bob
+IDLE_SWAY_AMPLITUDE :: 1.0 // pixels
+IDLE_SWAY_PERIOD :: 3.7    // seconds; deliberately out of step with the bob
+
+SHIP_FRAME_WIDTH :: 32
+SHIP_FRAME_HEIGHT :: 53
+SHIP_FRAME_COUNT :: 8
+THRUST_CYCLES_PER_BOB :: 2
+
+BOOST_LEFT_START :: 8
+BOOST_RIGHT_START :: 12
+BOOST_FRAME_COUNT :: 4
+BOOST_FRAME_MS :: 80
+
 // ---- Types ----
 
 Game :: struct {
@@ -620,14 +635,47 @@ render_level_transition :: proc(game: ^Game, renderer: ^sdl.Renderer) {
 
 render_player :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer) {
 	if world.player.active {
+		bob, sway: i32
+		src: ^sdl.Rect
+		frame_rect: sdl.Rect
+		width := i32(world.player.width)
+		height := i32(world.player.height)
+
+		if world.player.current_ammo == .Balanced {
+			bob_phase := world.player.idle_time * (2 * math.PI / IDLE_BOB_PERIOD)
+			sway_phase := world.player.idle_time * (2 * math.PI / IDLE_SWAY_PERIOD)
+			bob = i32(math.round(math.sin(bob_phase) * IDLE_BOB_AMPLITUDE))
+			sway = i32(math.round(math.sin(sway_phase) * IDLE_SWAY_AMPLITUDE))
+
+			frame: int
+			switch world.player.move_dir {
+			case -1:
+				frame = BOOST_LEFT_START + int(world.player.move_time * 1000) / BOOST_FRAME_MS % BOOST_FRAME_COUNT
+			case 1:
+				frame = BOOST_RIGHT_START + int(world.player.move_time * 1000) / BOOST_FRAME_MS % BOOST_FRAME_COUNT
+			case:
+				thrust_phase := bob_phase * THRUST_CYCLES_PER_BOB
+				frame = int((math.sin(thrust_phase) + 1) * 0.5 * f32(SHIP_FRAME_COUNT)) % SHIP_FRAME_COUNT
+			}
+			frame_rect = sdl.Rect {
+				x = i32(frame) * SHIP_FRAME_WIDTH,
+				y = 0,
+				w = SHIP_FRAME_WIDTH,
+				h = SHIP_FRAME_HEIGHT,
+			}
+			src = &frame_rect
+			width = SHIP_FRAME_WIDTH
+			height = SHIP_FRAME_HEIGHT
+		}
+
 		player := sdl.Rect {
-			x = i32(world.player.x),
-			y = i32(world.player.y),
-			w = i32(world.player.width),
-			h = i32(world.player.height),
+			x = i32(world.player.x) + sway,
+			y = i32(world.player.y) + bob,
+			w = width,
+			h = height,
 		}
 		sdl.SetTextureBlendMode(assets.ships[world.player.current_ammo], .BLEND)
-		sdl.RenderCopy(renderer, assets.ships[world.player.current_ammo], nil, &player)
+		sdl.RenderCopy(renderer, assets.ships[world.player.current_ammo], src, &player)
 	}
 }
 

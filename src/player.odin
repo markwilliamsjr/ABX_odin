@@ -8,11 +8,14 @@ Player :: struct {
 	width, height, hb_offset_x, hb_offset_y, hb_width, hb_height: int,
 	active:                                                       bool,
 	current_ammo:                                                 WeaponType,
+	idle_time                                                   : f32,
+	move_dir                                                    : int,
+	move_time                                                   : f32,
 	was_firing:                                                   bool,
 }
 
 WeaponType :: enum {
-	Neutral,
+	Balanced,
 	PCN,
 	PMX,
 }
@@ -35,10 +38,10 @@ Bullets :: struct {
 // ---- Definitions / Tables ----
 
 WEAPON_DEFS := [WeaponType]WeaponDefinition {
-	.Neutral = {
-		weapon_type = .Neutral,
+	.Balanced = {
+		weapon_type = .Balanced,
 		bullet_texture_path = "assets/weapons/base_shot.png",
-		ship_texture_path = "assets/ships/ship_neutral.png",
+		ship_texture_path = "assets/ships/ship_balanced.png",
 		damage = 3,
 		width = 8,
 		height = 23,
@@ -74,7 +77,7 @@ player_init :: proc(screen_width: int, screen_height: int) -> Player {
 		hb_height    = 45,
 		speed        = 300,
 		active       = true,
-		current_ammo = .Neutral,
+		current_ammo = .Balanced,
 	}
 	p.x = (f32(screen_width) / 2) - (f32(p.width) / 2)
 	p.y = f32(screen_height - p.height - 20)
@@ -101,10 +104,27 @@ bullet_init :: proc(bullet: ^Bullets, player: ^Player) {
 // ---- Update ----
 
 player_update :: proc(p: ^Player, keystate: [^]u8, delta_time: f32) {
-	if keystate[sdl.SCANCODE_LEFT] != 0 || keystate[sdl.SCANCODE_A] != 0 {
+	p.idle_time += delta_time
+
+	left := keystate[sdl.SCANCODE_LEFT] != 0 || keystate[sdl.SCANCODE_A] != 0
+	right := keystate[sdl.SCANCODE_RIGHT] != 0 || keystate[sdl.SCANCODE_D] != 0
+
+	dir := 0
+	if left do dir -= 1
+	if right do dir += 1
+
+	if dir != p.move_dir {
+		p.move_time = 0
+	}
+	p.move_dir = dir
+	if dir != 0 {
+		p.move_time += delta_time
+	}
+
+	if left {
 		p.x -= p.speed * delta_time
 	}
-	if keystate[sdl.SCANCODE_RIGHT] != 0 || keystate[sdl.SCANCODE_D] != 0 {
+	if right {
 		p.x += p.speed * delta_time
 	}
 	if (p.x < 0) {

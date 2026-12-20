@@ -10,7 +10,7 @@ Rationale for settled decisions lives in `DECISIONS.md`.
 
 Bacteria spawn in procedurally generated formations. After each level the player
 levels up and is presented with a Path of Exile like skill tree to upgrade their
-antibiotic. The tree unlocks weapons (the player starts with Neutral only) and
+antibiotic. The tree unlocks weapons (the player starts with Balanced only) and
 grants both active abilities and passive stat nodes. Weapons are strong on their
 own — there is no weapon-versus-bacteria weakness system — and will be
 differentiated by a damage-versus-fire-rate tradeoff. Until that tuning lands,

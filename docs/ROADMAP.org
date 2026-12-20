@@ -500,7 +500,7 @@ Separate species identity from reusable gameplay behaviors.
 
 - [ ] Node graph, persistence across levels, UI, stat application.
 - [ ] Unlock weapons (PCN, PMX) through the tree; add the weapon-switching
-      control. Player starts with Neutral only.
+      control. Player starts with Balanced only.
 - [ ] Grant active abilities and passive stat nodes.
 - [ ] Add the regenerative shield node. While active, every level start restores
       health, sets current health to 1, and fills a shield to its maximum.
