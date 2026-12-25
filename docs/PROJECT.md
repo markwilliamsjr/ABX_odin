@@ -25,7 +25,7 @@ numbers: `TUNING.md`.
 
 | Subsystem | State |
 |---|---|
-| Player | Movement, firing, bullets, bullet/bacteria collision. Neutral ammo only; no switching control (Phase 7). One damage value per weapon; Neutral, PCN, and PMX are all 3 until tuned. |
+| Player | Movement, firing, bullets, bullet/bacteria collision. Balanced ammo only; no switching control (Phase 7). One damage value per weapon; Balanced, PCN, and PMX are all 3 until tuned. |
 | Bacteria | Four species in a level-owned SoA pool: spawn, movement, diving, rendering. All four enter, hold, dive, and return; non-Strep motion is a placeholder (Phase 6). Each stores its owning wave index, with `-1` for not in play. |
 | Waves and levels | Seeded level and wave seeds; weighted wave count; `3 + level*2` budget split with floor 5 and ±1 jitter; ownership scans; `destroyed_count`/`fled_count`; threshold crossing; resolution and advancement; last-wave flee; seeded `.Fill`/`.Replace` handoff activation; seeded fake-out lull/telegraph. |
 | Generation | Seed chaining, level-scaled formation band, entry-point selection (top-center pinned for levels 1–2, side-matched per region otherwise), seeded BSP regions, per-region formation pick (line, V, semicircle, circle, grid, staggered, sine, composite patterns), entry paths. |

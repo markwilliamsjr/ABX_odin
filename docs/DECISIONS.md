@@ -587,7 +587,7 @@ logs. `max_health` is combat state.
 
 **Decision.** Weapon weakness is removed. `WeaponDefinition` carries one
 `damage` value, and `BacteriaDefinition.weakness` is deleted. `WeaponType`
-stays as identity. The player starts with Neutral; PCN and PMX unlock through
+stays as identity. The player starts with Balanced; PCN and PMX unlock through
 the skill tree (Phase 7), which also adds switching. Weapons will differ by a
 damage-versus-fire-rate tradeoff; current damage values are placeholders.
 

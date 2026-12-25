@@ -48,6 +48,8 @@ The settled 3A.1 model:
 1. 3A.5 dynamic feel (seed-picked entry paths, more simultaneous divers);
    needs a step plan first.
 2. Occupancy tuning when representative play exists (see `TUNING.md`).
+3. Parked for later: weapon shot timer and ammo count (see `ROADMAP.org`
+   Phase 7).
 
 ## Open issues
 

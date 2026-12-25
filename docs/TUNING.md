@@ -149,7 +149,7 @@ so small waves can leave a region empty.
 
 | Constant | Current | Where |
 |---|---|---|
-| Weapon damage | 3 for Neutral, PCN, PMX (placeholder) | `src/player.odin` |
+| Weapon damage | 3 for Balanced, PCN, PMX (placeholder) | `src/player.odin` |
 | `HEALTH_RESTORE_PERMILLE` | 1000 (planned) | docs |
 | Player max health, contact/hazard damage, invulnerability | undecided | docs |
 | Shield baseline capacity | 60% of max health | docs |
