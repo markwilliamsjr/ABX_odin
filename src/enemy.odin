@@ -9,7 +9,21 @@ import sdl "vendor:sdl2"
 OWNER_NONE :: -1
 MAX_BUFFS :: 5
 
-// Staph behavior tuning; see docs/TUNING.md.
+// Bacteria behavior tuning; see docs/TUNING.md.
+
+// Strep
+STREP_ENTRY_ANGLE_RATE :: 6.0
+STREP_ENTRY_SLITHER_AMPLITUDE :: 3.0
+STREP_ENTRY_SLITHER_WAVELENGTH :: 64.0
+STREP_ENTRY_SLITHER_SURGE :: 0.3
+STREP_RETURN_SLITHER_AMPLITUDE :: 3.0
+STREP_RETURN_SLITHER_WAVELENGTH :: 64.0
+STREP_RETURN_SLITHER_SURGE :: 0.3
+STREP_DIVE_SLITHER_AMPLITUDE :: 3.0
+STREP_DIVE_SLITHER_WAVELENGTH :: 64.0
+STREP_DIVE_SLITHER_SURGE :: 0.3
+
+// Staph
 STAPH_ENTRY_EDGE_GAP :: 10.0
 STAPH_ENTRY_PAUSE :: 0.5
 STAPH_BURST_ANIM_MULT :: 2.0
@@ -19,16 +33,20 @@ STAPH_IDLE_ANGLE_STEP :: 1.5 // degrees per ping-pong step; rocks ±3° while id
 STAPH_FACING_MIN_SPEED :: 20.0
 STAPH_DIVE_ANGLE_RATE :: 8.0
 STAPH_BURST_SPEED_MULT :: 2.0
-STREP_ENTRY_ANGLE_RATE :: 6.0
+
+// E. coli
 ECOLI_IDLE_ANIM_MULT :: 0.5
 ECOLI_ENTRY_DASH_DURATION :: 0.8
 ECOLI_ENTRY_PAUSE_DURATION :: 0.2
 ECOLI_ENTRY_AIM_DURATION :: 0.2
 ECOLI_ENTRY_TURN_RATE :: 10.0
+// E. coli zigzag dive
 ZIGZAG_DASH_DURATION :: 0.8
 ZIGZAG_PAUSE_DURATION :: 0.2
 ZIGZAG_AIM_DURATION :: 0.2
 ZIGZAG_TURN_RATE :: 10.0
+
+// Hunters (Staph + E. coli idle aim)
 HUNTER_IDLE_TURN_RATE :: 2.0
 
 // ---- Types ----
@@ -72,8 +90,6 @@ BuffCategory :: enum {
 
 Sine_Dive :: struct {
 	phase:      f32,
-	amplitude:  f32,
-	frequency:  f32,
 	start_x:    f32,
 	dive_speed: f32,
 }
@@ -160,6 +176,7 @@ BacteriaCold :: struct {
 	entry_pause_timer:                                 f32,
 	entry_phase:                                       Zigzag_Phase,
 	entry_timer:                                       f32,
+	slither_phase:                                     f32,
 	current_segment, buff_count:                       int,
 	pause_timer:                                       f32,
 	t, speed, speed_scalar:                            f32,
@@ -308,6 +325,7 @@ bacteria_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, spawn_params: ^Bac
 	cold.current_segment = 0
 	cold.entry_phase = .Aiming
 	cold.entry_timer = 0.0
+	cold.slither_phase = 0.0
 	cold.pause_timer = 0.0
 	cold.wave_index = spawn_params.wave_index
 	cold.formation_regions = spawn_params.formation_regions
@@ -342,8 +360,6 @@ bacteria_dive_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, player_x: f32
 	switch hot.species {
 	case .Strep:
 		cold.dive_type = Sine_Dive {
-			amplitude  = 10.0,
-			frequency  = 1.0,
 			start_x    = hot.x,
 			dive_speed = cold.speed,
 		}
@@ -396,6 +412,7 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 			cold.formation_point,
 		)
 		cold.entry_path_length = estimate_bezier_arc_length(cold.entry_path)
+		cold.slither_phase = 0.0
 	case .Staph:
 		cold.entry_path = generate_entry_path(
 			.Line_Ish,
@@ -558,26 +575,68 @@ ecoli_staged_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32
 	}
 }
 
+// Strep slithers along its entry/return bezier: a sine offset perpendicular
+// to the path, yawed by the combined velocity, amplitude tapering to zero
+// at the ends so arrival never pops. Shared by entering and returning.
+strep_slithered_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32) {
+	bacteria_def := get_bacteria_def(hot.species)
+
+	// Entry and return share the formula but tune independently.
+	amplitude: f32 = STREP_ENTRY_SLITHER_AMPLITUDE
+	wavelength: f32 = STREP_ENTRY_SLITHER_WAVELENGTH
+	surge: f32 = STREP_ENTRY_SLITHER_SURGE
+	if cold.bacteria_state == .Returning {
+		amplitude = STREP_RETURN_SLITHER_AMPLITUDE
+		wavelength = STREP_RETURN_SLITHER_WAVELENGTH
+		surge = STREP_RETURN_SLITHER_SURGE
+	}
+
+	prev_t := cold.t
+	fwd_speed := cold.speed * (1.0 + surge * math.cos(cold.slither_phase))
+	cold.t += (fwd_speed * entry_dt) / cold.entry_path_length
+	if cold.t > 1.0 do cold.t = 1.0
+	travelled := (cold.t - prev_t) * cold.entry_path_length
+	cold.slither_phase += travelled * 2.0 * math.PI / wavelength
+
+	tangent := calculate_bezier_angle(cold.entry_path, cold.t)
+	tangent_rad := tangent * (math.PI / 180.0)
+	// Travel direction and its perpendicular, derived from the path angle.
+	dir_x := -math.sin(tangent_rad)
+	dir_y := math.cos(tangent_rad)
+	perp_x := -dir_y
+	perp_y := dir_x
+
+	envelope := math.sin(math.PI * cold.t)
+	offset := math.sin(cold.slither_phase) * amplitude * envelope
+	pos := bezier_calc(cold.entry_path, cold.t)
+	hot.x = pos.x + perp_x * offset
+	hot.y = pos.y + perp_y * offset
+
+	// Yaw into the swing: combined forward + lateral velocity.
+	phase_rate := (fwd_speed / wavelength) * 2.0 * math.PI
+	lateral_speed := amplitude * envelope * math.cos(cold.slither_phase) * phase_rate
+	yaw := math.atan2(lateral_speed, fwd_speed) * (180.0 / math.PI)
+	hot.angle = angle_approach(hot.angle, tangent + yaw, STREP_ENTRY_ANGLE_RATE, entry_dt)
+
+	// Frames locked to the slither cycle, as in the dive.
+	cycle_position := math.mod(cold.slither_phase, 2.0 * math.PI) / (2.0 * math.PI)
+	if cycle_position < 0 do cycle_position += 1.0
+	hot.current_frame = int(cycle_position * f32(bacteria_def.frame_count))
+	if hot.current_frame >= bacteria_def.frame_count do hot.current_frame = bacteria_def.frame_count - 1
+
+	if cold.t >= 1.0 {
+		hot.x = cold.formation_point.x
+		hot.y = cold.formation_point.y
+		cold.bacteria_state = .Holding
+	}
+}
+
 bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step: f32) {
 	// bacteria_def := get_bacteria_def(hot.species)
 
 	switch hot.species {
 	case .Strep:
-		cold.t += (cold.speed * tick_step) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		target := calculate_bezier_angle(cold.entry_path, cold.t)
-		hot.angle = angle_approach(hot.angle, target, STREP_ENTRY_ANGLE_RATE, tick_step)
+		strep_slithered_entry(hot, cold, tick_step)
 
 	case .Staph:
 		staph_staged_entry(hot, cold, tick_step)
@@ -646,8 +705,10 @@ bacteria_dive_update :: proc(
 
 	switch &dive in cold.dive_type {
 	case Sine_Dive:
-		dive.phase += dive.frequency * 2.0 * math.PI * delta_time
-		hot.x = dive.start_x + math.sin(dive.phase) * dive.amplitude
+		// Same spatial slither as entry/return, surging through each stroke.
+		descend_speed := dive.dive_speed * (1.0 + STREP_DIVE_SLITHER_SURGE * math.cos(dive.phase))
+		dive.phase += (descend_speed * delta_time) * 2.0 * math.PI / STREP_DIVE_SLITHER_WAVELENGTH
+		hot.x = dive.start_x + math.sin(dive.phase) * STREP_DIVE_SLITHER_AMPLITUDE
 		cycle_position := math.mod(dive.phase, 2.0 * math.PI) / (2.0 * math.PI)
 
 		if cycle_position < 0 do cycle_position += 1.0
@@ -656,11 +717,11 @@ bacteria_dive_update :: proc(
 
 		if hot.current_frame >= bacteria_def.frame_count do hot.current_frame = bacteria_def.frame_count - 1
 
-		hot.y += dive.dive_speed * delta_time
-		hot.angle =
-			math.atan2(dive.dive_speed, math.cos(dive.phase) * dive.amplitude * dive.frequency) *
-				(180.0 / math.PI) -
-			90
+		hot.y += descend_speed * delta_time
+		lateral_speed := math.cos(dive.phase) * STREP_DIVE_SLITHER_AMPLITUDE *
+			((descend_speed / STREP_DIVE_SLITHER_WAVELENGTH) * 2.0 * math.PI)
+		target := math.atan2(descend_speed, lateral_speed) * (180.0 / math.PI) - 90.0
+		hot.angle = angle_approach(hot.angle, target, STREP_ENTRY_ANGLE_RATE, delta_time)
 
 
 		if hot.y > SCREEN_HEIGHT {
@@ -812,19 +873,7 @@ bacteria_dive_update :: proc(
 bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time: f32) {
 	switch hot.species {
 	case .Strep:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		strep_slithered_entry(hot, cold, delta_time)
 	case .Staph:
 		staph_staged_entry(hot, cold, delta_time)
 	case .Ecoli:

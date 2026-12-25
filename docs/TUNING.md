@@ -109,28 +109,38 @@ so small waves can leave a region empty.
 
 ## Bacteria behavior
 
-| Constant | Current | Where |
-|---|---|---|
-| Staph frame duration | 1/16 s per frame, 8 frames | `src/enemy.odin` (`BACTERIA_DEFS.Staph`) |
-| `STAPH_ENTRY_EDGE_GAP` | 10 logical px from the entry screen edge | `src/enemy.odin` |
-| `STAPH_ENTRY_PAUSE` | 0.5 s | `src/enemy.odin` |
-| `STAPH_BURST_ANIM_MULT` | 2.0x frame rate during the burst | `src/enemy.odin` |
-| `STAPH_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
-| `STAPH_IDLE_PINGPONG_FRAMES` | 4 frames of jitter either side of the holding frame | `src/enemy.odin` |
-| `STAPH_IDLE_ANGLE_STEP` | 1.5° per ping-pong step; rocks ±3° while holding | `src/enemy.odin` |
-| `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
-| `STAPH_DIVE_ANGLE_RATE` | 8.0 (short ease; higher snaps faster) | `src/enemy.odin` |
-| `STAPH_BURST_SPEED_MULT` | 2.0x movement speed during the burst | `src/enemy.odin` |
-| `ECOLI_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
-| `ECOLI_ENTRY_DASH_DURATION` | 0.8 s per eased entry/return lunge | `src/enemy.odin` |
-| `ECOLI_ENTRY_PAUSE_DURATION` | 0.2 s hold on frame 6 between entry lunges | `src/enemy.odin` |
-| `ECOLI_ENTRY_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each entry lunge | `src/enemy.odin` |
-| `ECOLI_ENTRY_TURN_RATE` | 10.0 (higher turns to the path faster) | `src/enemy.odin` |
-| `ZIGZAG_DASH_DURATION` | 0.4 s per eased lunge | `src/enemy.odin` |
-| `ZIGZAG_PAUSE_DURATION` | 0.2 s hold on frame 6 between lunges | `src/enemy.odin` |
-| `ZIGZAG_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each lunge | `src/enemy.odin` |
-| `ZIGZAG_TURN_RATE` | 10.0 (higher turns to the player faster) | `src/enemy.odin` |
-| `HUNTER_IDLE_TURN_RATE` | 2.0 (higher tracks the player faster while holding) | `src/enemy.odin` |
+| Bacteria | Constant | Current | Where |
+|---|---|---|---|
+| Strep | `STREP_ENTRY_ANGLE_RATE` | 6.0 (higher turns to the path faster) | `src/enemy.odin` |
+| Strep | `STREP_ENTRY_SLITHER_AMPLITUDE` | 3 logical px lateral sway on entry | `src/enemy.odin` |
+| Strep | `STREP_ENTRY_SLITHER_WAVELENGTH` | 64 logical px per undulation cycle on entry | `src/enemy.odin` |
+| Strep | `STREP_ENTRY_SLITHER_SURGE` | 0.3 fractional forward-speed pulse per stroke on entry | `src/enemy.odin` |
+| Strep | `STREP_RETURN_SLITHER_AMPLITUDE` | 3 logical px lateral sway on return | `src/enemy.odin` |
+| Strep | `STREP_RETURN_SLITHER_WAVELENGTH` | 64 logical px per undulation cycle on return | `src/enemy.odin` |
+| Strep | `STREP_RETURN_SLITHER_SURGE` | 0.3 fractional forward-speed pulse per stroke on return | `src/enemy.odin` |
+| Strep | `STREP_DIVE_SLITHER_AMPLITUDE` | 3 logical px lateral sway on dive | `src/enemy.odin` |
+| Strep | `STREP_DIVE_SLITHER_WAVELENGTH` | 64 logical px per undulation cycle on dive | `src/enemy.odin` |
+| Strep | `STREP_DIVE_SLITHER_SURGE` | 0.3 fractional descent-speed pulse per stroke on dive | `src/enemy.odin` |
+| Staph | Staph frame duration | 1/16 s per frame, 8 frames | `src/enemy.odin` (`BACTERIA_DEFS.Staph`) |
+| Staph | `STAPH_ENTRY_EDGE_GAP` | 10 logical px from the entry screen edge | `src/enemy.odin` |
+| Staph | `STAPH_ENTRY_PAUSE` | 0.5 s | `src/enemy.odin` |
+| Staph | `STAPH_BURST_ANIM_MULT` | 2.0x frame rate during the burst | `src/enemy.odin` |
+| Staph | `STAPH_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
+| Staph | `STAPH_IDLE_PINGPONG_FRAMES` | 4 frames of jitter either side of the holding frame | `src/enemy.odin` |
+| Staph | `STAPH_IDLE_ANGLE_STEP` | 1.5° per ping-pong step; rocks ±3° while holding | `src/enemy.odin` |
+| Staph | `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
+| Staph | `STAPH_DIVE_ANGLE_RATE` | 8.0 (short ease; higher snaps faster) | `src/enemy.odin` |
+| Staph | `STAPH_BURST_SPEED_MULT` | 2.0x movement speed during the burst | `src/enemy.odin` |
+| Ecoli | `ECOLI_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
+| Ecoli | `ECOLI_ENTRY_DASH_DURATION` | 0.8 s per eased entry/return lunge | `src/enemy.odin` |
+| Ecoli | `ECOLI_ENTRY_PAUSE_DURATION` | 0.2 s hold on frame 6 between entry lunges | `src/enemy.odin` |
+| Ecoli | `ECOLI_ENTRY_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each entry lunge | `src/enemy.odin` |
+| Ecoli | `ECOLI_ENTRY_TURN_RATE` | 10.0 (higher turns to the path faster) | `src/enemy.odin` |
+| Ecoli | `ZIGZAG_DASH_DURATION` | 0.8 s per eased lunge | `src/enemy.odin` |
+| Ecoli | `ZIGZAG_PAUSE_DURATION` | 0.2 s hold on frame 6 between lunges | `src/enemy.odin` |
+| Ecoli | `ZIGZAG_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each lunge | `src/enemy.odin` |
+| Ecoli | `ZIGZAG_TURN_RATE` | 10.0 (higher turns to the player faster) | `src/enemy.odin` |
+| Staph + Ecoli | `HUNTER_IDLE_TURN_RATE` | 2.0 (higher tracks the player faster while holding) | `src/enemy.odin` |
 
 ## Combat and survival
 
