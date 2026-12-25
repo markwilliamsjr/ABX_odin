@@ -479,6 +479,9 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				&scratch,
 			)
 			total_layer_capacities[r] += layer_capacities[r][l]
+			if spec.layer_count > 1 && layer_capacities[r][l] == 0 {
+				fmt.printfln("[wave %v] region %v layer %v empty after carve", wave.index, r, l)
+			}
 		}
 		capacities[r] = total_layer_capacities[r]
 		total_capacity += capacities[r]
@@ -1242,6 +1245,21 @@ formation_pattern_picker :: proc(
 		wave_index,
 		region_index,
 	)
+	// The count=1 probes above only prove a layer seats one point; the
+	// inflated inner bounds can still carve a whole layer empty in a small
+	// region. Probe the actual spec and reject patterns with an empty layer.
+	for l in 0 ..< spec.layer_count {
+		if probe_layer_capacity(bounds, spacing, spec, l, scratch) == 0 {
+			fmt.printfln(
+				"[wave %v] region %v pattern=%v rejected (layer %v empty after carve)",
+				wave_index,
+				region_index,
+				pattern.name,
+				l,
+			)
+			return {}, false
+		}
+	}
 	return spec, spec.layer_count > 1
 }
 
