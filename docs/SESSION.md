@@ -1,14 +1,17 @@
 # Current Session
 
-Last updated: 2026-12-19
+Last updated: 2026-12-24
 
 ## Now
 
 Phase 3A (wave cadence and formations). 3A.1, 3A.2, 3A.3, 3A.6, and 3A.7 are
-verified and ticked; 3A.8 (composite formations) is next. The formation band
-now grows in stair steps with level, so later levels have more room. Sustained
-occupancy is a tuning item, not a gate: it is not measurable until
-representative play exists, so it is tracked in `TUNING.md` rather than
+verified and ticked; 3A.4 (species by depth), the fire gate, and 3A.8
+(composite formations) are implemented and ticked, with computer verification
+complete on 2026-12-24 (`docs/RESULTS.md`) and two defects tracked in Open
+issues. The
+formation band now grows in stair steps with level, so later levels have more
+room. Sustained occupancy is a tuning item, not a gate: it is not measurable
+until representative play exists, so it is tracked in `TUNING.md` rather than
 blocking the phase.
 
 The settled 3A.1 model:
@@ -42,7 +45,8 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. 3A.8 composite formations (frame + core layers). Plan is in `plans/`.
+1. 3A.5 dynamic feel (seed-picked entry paths, more simultaneous divers);
+   needs a step plan first.
 2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
@@ -62,9 +66,37 @@ The settled 3A.1 model:
   `index > 0`.
 - Deferred runtime checks: the full-pool spawn-failure path, and a phase kill
   during the flee animation (Phase 6).
+- Staggered capacity probe overestimates in one-row regions: probed at
+  `count = MAX_ENEMIES` it reports the full row width, but at small shares the
+  generator halves its columns (`(count + 1) / 2`), so the level-10 strip logs
+  cap=24 yet places 4 of its share of 8 (spawn shortfall 19/23). Pre-dates 3A.8;
+  fix the probe or the generator in a later slice.
+- Carve-inflation swallows layers in small regions (verification A6/A7,
+  `docs/RESULTS.md`): a frame or middle layer can probe `cap=0` after the
+  `min_spacing` inflation of later bounds (A6 middle Circle; A7 seed 1
+  region 1 and seed 3 region 0 frames), degrading patterns to core-only.
+  The fit filter only proves one point seats at `count=1`; a fix slice
+  should require post-carve `probe_layer_capacity > 0` per pattern layer.
+- Depth bias is weak for front species (verification C1, 8 seeds at level
+  16): in share terms Staph and Pseudomonas skew correctly and Strep is
+  neutral, but E. coli is flat (25% of back slots vs 27% of front). Front
+  slots are scarce and Staph competes for them; consider steepening the
+  score (e.g. squared) as a tuning slice.
 
 ## Recently landed
 
+- 2026-12-24: Verification complete for 3A.8, the fire gate, and 3A.4
+  (`docs/RESULTS.md`); two defects from it are tracked in Open issues.
+- 2026-12-24: 3A.4 implemented: species composed per wave and assigned
+  instance-first by mixed region/band depth at activation (`.Species,0`
+  stream); returners placed first with stored buffs; verified 2026-12-24
+  (front-species bias weak, see Open issues).
+- 2026-12-24: Fire gate: the player cannot fire until all of wave 0's
+  bacteria are placed holding in formation.
+- 2026-12-24: 3A.8 step 1 in the tree: `FormationParams` is a layer list (max 4),
+  generation loops layers into sequential slots, and the unused
+  `WaveParams.formation_params` is deleted. All seven `--formation` layouts
+  verified at level 10 (totals 23); the Staggered shortfall above is pre-existing.
 - 2026-12-19: Debug aids: per-region tints under the entities (follows the debug
   toggle), the overlay panel moved to a bottom-right square, and the run seed
   logged at startup for replay with `--seed`.
@@ -138,5 +170,5 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plan: `plans/3A.8-composite-formations.md` (the 3A.2 fixes have
-  no plan file)
+- Current step plans: `plans/3B-scrolling-background.md` (Phase 3B, after 3A
+  closes); no 3A.5 plan file yet

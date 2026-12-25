@@ -724,16 +724,15 @@ needs no accumulated state and keeps the invariant checkable locally.
   - `(wave_seed, .Entry, 0)` → entry points
   - `(wave_seed, .Level, 0)` → flee threshold
   - `(wave_seed, .Wave, 0)` → count jitter
-  - `(wave_seed, .Wave, 1 + spawn_index)` → fresh-spawn species
+  - `(wave_seed, .Species, 0)` → species composition and slot assignment (3A.4)
   - `(wave_seed, .Buff, slot_index)` → buff for a fleeing slot
   - `(wave_seed, .Handoff, 0)` → handoff mode
   - `(wave_seed, .Handoff, 1)` → seat fraction
   - `(wave_seed, .Handoff, 2)` → fake-out roll
   - `(wave_seed, .Formation, 0)` → formation kind and layout params, per region
   - `(wave_seed, .Formation, 1)` → formation fit probes, separate from the kind draw
-- The species triple is re-derived on a failed spawn retry. `derive_seed` is
-  pure, so the retry gets the same species; the invariant is about purpose, not
-  call count.
+- Species assignment happens once at activation and is stored on the wave;
+  a failed spawn retry reuses the stored slot species and buffs.
 - The buff triple is keyed by the fleeing slot; a wave flees once per slot.
 - Level numbers are 1-based and wave indices 0-based. Mixing them silently
   wraps to the wrong block.
@@ -958,12 +957,17 @@ verification boundary.
 ## Formation position and species
 
 **Decision.** "Front" means closer to the player, not earlier spawn order.
-Depth is continuous, 0 at the back edge to 1 at the front.
+Depth is continuous, 0 at the back edge to 1 at the front. Depth mixes
+per-region position with whole-band position (50/50 by
+`DEPTH_REGION_WEIGHT_PERMILLE`; single-region levels coincide), so each
+region keeps a local front/back while lower regions bias front species.
 
 **3A.4 owns depth bias.** Each species has a preferred depth, and placement
 scores an empty slot by
 `depth_score = 1000 * (1 - abs(slot.depth - species.preferred_depth))`,
-used as a seeded weight. There are no discrete classes. Starting depths:
+used as a seeded weight. Assignment is species-instance-first: returner
+instances first (FIFO order), then fresh composition instances, each
+weighted-picking a remaining slot. There are no discrete classes. Starting depths:
 E. coli 0.8, Staph 0.7, Strep 0.5, Pseudomonas 0.2 (tuning values).
 
 **Phase 6 owns relationships**, using one vocabulary added to the same score:
@@ -978,9 +982,9 @@ Phase 6 keeps each phase honest: 3A.4 gets positional variety, Phase 6 gets
 connections that function.
 
 **Consequences.**
-- Species choice moves from the spawn-index draw to position-aware assignment;
-  the `(wave_seed, .Wave, 1 + spawn_index)` triple's purpose changes when 3A.4
-  lands.
+- Species choice moved from the spawn-index draw to position-aware
+  assignment at activation in 3A.4; `(wave_seed, .Species, 0)` replaces the
+  retired spawn triple.
 - Returners use the same score.
 - Depth and relations are preferences, not constraints; every slot fills, and
   an unsatisfiable relation degrades to depth.

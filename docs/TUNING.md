@@ -157,7 +157,8 @@ so small waves can leave a region empty.
 
 | Constant | Current | Where |
 |---|---|---|
-| Preferred depth: E. coli / Staph / Strep / Pseudomonas | 0.8 / 0.7 / 0.5 / 0.2 | docs |
+| Preferred depth: E. coli / Staph / Strep / Pseudomonas | 0.8 / 0.7 / 0.5 / 0.2 | `src/enemy.odin` (`BACTERIA_DEFS`) |
+| Depth mix (region weight) | 500 permille region / 500 band | `src/procedural.odin` |
 | Formation relation weights | undecided | docs |
 | Background scroll: back / front | 20 / 60 px per second | docs |
 | Per-level panel subset | 4 back + 4 front of 16 | docs |
