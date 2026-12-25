@@ -44,6 +44,8 @@ The settled 3A.1 model:
 
 1. 3A.8 composite formations (frame + core layers). Plan is in `plans/`.
 2. Occupancy tuning when representative play exists (see `TUNING.md`).
+3. Parked for later: weapon shot timer and ammo count (see `ROADMAP.org`
+   Phase 7).
 
 ## Open issues
 

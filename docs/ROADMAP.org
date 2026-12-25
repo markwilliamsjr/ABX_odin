@@ -526,6 +526,7 @@ Separate species identity from reusable gameplay behaviors.
       stays dormant until one of those systems exists.
 - [ ] Tune weapon damage versus fire rate; PCN and PMX are placeholders until
       then.
+- [ ] Add a weapon shot timer and an ammo count with a HUD readout.
 - [ ] Mount into the existing ~Level_Transition~ state.
 - [ ] Do not start until advancement, procgen, and formation generation are
       solid.

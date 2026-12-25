@@ -35,6 +35,7 @@ MAX_REGIONS :: 10
 
 LEVEL_TRANSITION_TICKS :: 5 * TICK_RATE // TEMP UNTIL SKILL TREE
 
+BASE_PLAYER_SPEED :: 300.0 // reference speed for bob/sway rate
 IDLE_BOB_AMPLITUDE :: 2.0  // pixels
 IDLE_BOB_PERIOD :: 2.5     // seconds per full bob
 IDLE_SWAY_AMPLITUDE :: 1.0 // pixels
@@ -43,12 +44,17 @@ IDLE_SWAY_PERIOD :: 3.7    // seconds; deliberately out of step with the bob
 SHIP_FRAME_WIDTH :: 32
 SHIP_FRAME_HEIGHT :: 53
 SHIP_FRAME_COUNT :: 8
-THRUST_CYCLES_PER_BOB :: 2
+THRUST_CYCLES_PER_BOB :: 1
 
 BOOST_LEFT_START :: 8
 BOOST_RIGHT_START :: 12
 BOOST_FRAME_COUNT :: 4
 BOOST_FRAME_MS :: 80
+
+MAX_EMBERS :: 48
+EMBER_LONG_INTERVAL :: 1.0 / 45.0  // spawn interval for the long (red) thruster
+EMBER_SHORT_INTERVAL :: 1.0 / 15.0 // short thruster sheds at a third of the rate
+EMBER_IDLE_INTERVAL :: 1.0 / 10.0  // per-nozzle idle ember rate (no baked idle flame)
 
 // ---- Types ----
 
@@ -64,6 +70,7 @@ Game :: struct {
 World :: struct {
 	player:        Player,
 	bullets:       Bullets,
+	embers:        Embers,
 	level:         Level,
 	state:         GameState,
 	master_seed:   u64,
@@ -211,6 +218,7 @@ world_update :: proc(
 		tick_step := f32(ticks_this_frame) / f32(TICK_RATE)
 		level := &game.world.level
 		player_update(&game.world.player, keystate, delta_time)
+		ember_update(&game.world.embers, &game.world.player, delta_time)
 		player_fire_bullet(&game.world.player, &game.world.bullets, keystate)
 		bullet_update(&game.world.bullets, delta_time)
 		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x)
@@ -557,6 +565,7 @@ render_world :: proc(
 	if show_regions do debug_render_regions(&world.level, renderer)
 
 	render_player(world, assets, renderer)
+	render_embers(world, renderer)
 	render_bullets(world, assets, renderer)
 	render_bacteria(world, assets, renderer)
 	render_fakeout_telegraph(world, renderer)
@@ -650,10 +659,8 @@ render_player :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer) {
 		height := i32(world.player.height)
 
 		if world.player.current_ammo == .Balanced {
-			bob_phase := world.player.idle_time * (2 * math.PI / IDLE_BOB_PERIOD)
-			sway_phase := world.player.idle_time * (2 * math.PI / IDLE_SWAY_PERIOD)
-			bob = i32(math.round(math.sin(bob_phase) * IDLE_BOB_AMPLITUDE))
-			sway = i32(math.round(math.sin(sway_phase) * IDLE_SWAY_AMPLITUDE))
+			bob_phase: f32
+			sway, bob, bob_phase = player_idle_offset(&world.player)
 
 			frame: int
 			switch world.player.move_dir {
@@ -684,6 +691,32 @@ render_player :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer) {
 		}
 		sdl.SetTextureBlendMode(assets.ships[world.player.current_ammo], .BLEND)
 		sdl.RenderCopy(renderer, assets.ships[world.player.current_ammo], src, &player)
+	}
+}
+
+render_embers :: proc(world: ^World, renderer: ^sdl.Renderer) {
+	embers := &world.embers
+	for i in 0 ..< embers.count {
+		frac := embers.life[i] / embers.max_life[i]
+		size: i32 = 1
+		if frac > 0.75 do size = 2
+
+		switch {
+		case frac > 0.66:
+			sdl.SetRenderDrawColor(renderer, 247, 150, 23, 255) // #f79617
+		case frac > 0.33:
+			sdl.SetRenderDrawColor(renderer, 232, 59, 59, 255) // #e83b3b
+		case:
+			sdl.SetRenderDrawColor(renderer, 179, 56, 49, 255) // #b33831
+		}
+
+		rect := sdl.Rect {
+			x = i32(embers.x[i]),
+			y = i32(embers.y[i]),
+			w = size,
+			h = size,
+		}
+		sdl.RenderFillRect(renderer, &rect)
 	}
 }
 
