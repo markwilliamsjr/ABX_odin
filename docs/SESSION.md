@@ -1,13 +1,15 @@
 # Current Session
 
-Last updated: 2026-12-16
+Last updated: 2026-12-19
 
 ## Now
 
-Phase 3A (wave cadence and formations). 3A.1 is verified and ticked; 3A.2 (real
-formation layouts) is implemented and awaits a visual pass. Sustained occupancy
-is a tuning item, not a gate: it is not measurable until representative play
-exists, so it is tracked in `TUNING.md` rather than blocking the phase.
+Phase 3A (wave cadence and formations). 3A.1, 3A.2, 3A.3, 3A.6, and 3A.7 are
+verified and ticked; 3A.8 (composite formations) is next. The formation band
+now grows in stair steps with level, so later levels have more room. Sustained
+occupancy is a tuning item, not a gate: it is not measurable until
+representative play exists, so it is tracked in `TUNING.md` rather than
+blocking the phase.
 
 The settled 3A.1 model:
 
@@ -40,11 +42,8 @@ The settled 3A.1 model:
 
 ## Next step
 
-1. Fix the grid columns (aspect-aware) and staggered rows, re-run the
-   seven-layout visual pass, then tick 3A.2.
-2. 3A.6 multi-ring circle, 3A.7 filled V, and 3A.8 composite formations (frame
-   + core layers). Plans are in `plans/`.
-3. Occupancy tuning when representative play exists (see `TUNING.md`).
+1. 3A.8 composite formations (frame + core layers). Plan is in `plans/`.
+2. Occupancy tuning when representative play exists (see `TUNING.md`).
 
 ## Open issues
 
@@ -53,12 +52,6 @@ The settled 3A.1 model:
 - `dive_delay` is never assigned in `level_to_params`, so `dive_delay_ticks` is
   0 and the first dive shares the formation tick. Dive scheduling is also
   motion-coupled through `max_simult_divers`; Phase 6 owns dive behavior.
-- `wave_activate` writes `region_enemy_count[i] = result.placed` for every
-  region, i.e. the full total into each. Correct while `compute_formation_bounds`
-  returns 1; wrong when it returns more.
-- `wave_activate` also writes borrowed fill slots into `formation_positions[0]`
-  regardless of the borrowed region; same one-region caveat as
-  `region_enemy_count`.
 - Fill shrink clamps a target wave to `MAX_ENEMIES` and drops any overflow; the
   budget-vs-pool relationship is a later-level tuning question.
 - `LEVEL_TRANSITION_TICKS` is a temporary five-second hold, and the transition
@@ -71,6 +64,38 @@ The settled 3A.1 model:
   during the flee animation (Phase 6).
 
 ## Recently landed
+
+- 2026-12-19: Debug aids: per-region tints under the entities (follows the debug
+  toggle), the overlay panel moved to a bottom-right square, and the run seed
+  logged at startup for replay with `--seed`.
+- 2026-12-19: Formation band height now stair-steps by 5-level block, 25% to
+  50% of screen height; `BAND_HEIGHT_PERMILLE` is recorded in `TUNING.md`.
+- 2026-12-19: 3A.7 verified and closed. Nested V rings fill the wedge outer
+  first, `min_spacing` apart perpendicular, each ring spread when not full.
+- 2026-12-18: 3A.6 verified and closed. Multi-ring circles place the full wave
+  per region (level 10: 23/23 across two regions; level 4: 11/11), with rings
+  reading even and staying inside the band.
+
+- 2026-12-18: 3A.3 closed. Entry points are side-matched per region by squared
+  distance (single-region waves keep the uniform draw), each region draws its
+  own formation kind filtered to kinds that seat at least one, formation fit
+  probes use `(wave_seed, .Formation, 1)`, and V points spread along the arm
+  when below capacity.
+
+- 2026-12-17: 3A.3a-b2: seeded BSP regions now drive spawning. Per-region
+  formations and capacity-proportional counts, and fill waves seat borrowed
+  destinations across regions in spawn order. Entry points are per region but
+  not yet matched to the region's side (3A.3c), and formation kinds are still
+  one per wave (3A.3d).
+
+- 2026-12-17: 3A.6 in the tree: circle rings are now ellipses over the band with
+  a `min_spacing` radial gap, and multi-ring stays for the smaller region bounds
+  planned in 3A.3. The level-10 circle wave places 23 (was 13). Visual check
+  pending.
+
+- 2026-12-16: 3A.2 closed. The seven layouts were visually checked; grid
+  columns are aspect-aware with a row-capacity fallback, and staggered spans at
+  least two rows. The circle shortfall stays until 3A.6 multi-ring.
 
 - 2026-12-16: 3A.1 step 7 verification via debug overrides. Confirmed: fill
   activates only after `spawn_finished`; the seat fraction fires on the
@@ -113,6 +138,5 @@ The settled 3A.1 model:
 - Provisional numbers: `TUNING.md`
 - What exists today: `PROJECT.md`
 - Session and decision history before 2026-12-08: `archive/`
-- Current step plan: `plans/3A.6-multi-ring-circle.md`,
-  `plans/3A.7-filled-v.md`, `plans/3A.8-composite-formations.md` (the 3A.2 fixes
-  have no plan file)
+- Current step plan: `plans/3A.8-composite-formations.md` (the 3A.2 fixes have
+  no plan file)

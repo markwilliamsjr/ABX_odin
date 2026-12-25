@@ -716,9 +716,10 @@ needs no accumulated state and keeps the invariant checkable locally.
 - `.Level` below the root is reused for per-level draws with small numbers.
 - `master_seed` lives on `World`, not `Game`; selection happens once in
   `game_init`, before `world_init`.
-- The twelve triples in a run:
+- The fourteen triples in a run:
   - `(master_seed, .Level, level_number)` → level seed
   - `(level_seed, .Level, 0)` → wave count
+  - `(level_seed, .Level, 1)` → region layout
   - `(level_seed, .Wave, i)` → wave seed
   - `(wave_seed, .Entry, 0)` → entry points
   - `(wave_seed, .Level, 0)` → flee threshold
@@ -728,7 +729,8 @@ needs no accumulated state and keeps the invariant checkable locally.
   - `(wave_seed, .Handoff, 0)` → handoff mode
   - `(wave_seed, .Handoff, 1)` → seat fraction
   - `(wave_seed, .Handoff, 2)` → fake-out roll
-  - `(wave_seed, .Formation, 0)` → formation kind and layout params
+  - `(wave_seed, .Formation, 0)` → formation kind and layout params, per region
+  - `(wave_seed, .Formation, 1)` → formation fit probes, separate from the kind draw
 - The species triple is re-derived on a failed spawn retry. `derive_seed` is
   pure, so the retry gets the same species; the invariant is about purpose, not
   call count.

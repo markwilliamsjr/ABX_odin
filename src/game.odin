@@ -127,6 +127,7 @@ game_init :: proc(game: ^Game) {
 	} else {
 		game.world.master_seed = u64(time.time_to_unix_nano(now))
 	}
+	fmt.printfln("[seed] run=%v", game.world.master_seed)
 	assets_init(&game.assets, game.renderer)
 	world_init(game)
 	debug_init(&game.debug)
@@ -518,20 +519,27 @@ render_state :: proc(game: ^Game, renderer: ^sdl.Renderer) {
 	case .Menu:
 		render_menu(game, renderer)
 	case .Playing:
-		render_world(&game.world, &game.assets, renderer)
+		render_world(&game.world, &game.assets, renderer, game.debug.debug_enabled)
 	case .Level_Transition:
-		render_world(&game.world, &game.assets, renderer)
+		render_world(&game.world, &game.assets, renderer, game.debug.debug_enabled)
 		render_level_transition(game, renderer)
 	case .Paused:
-		render_world(&game.world, &game.assets, renderer)
+		render_world(&game.world, &game.assets, renderer, game.debug.debug_enabled)
 	case .Game_Over:
-		render_world(&game.world, &game.assets, renderer)
+		render_world(&game.world, &game.assets, renderer, game.debug.debug_enabled)
 	}
 }
 
-render_world :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer) {
+render_world :: proc(
+	world: ^World,
+	assets: ^Assets,
+	renderer: ^sdl.Renderer,
+	show_regions: bool,
+) {
 	sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255)
 	sdl.RenderClear(renderer)
+
+	if show_regions do debug_render_regions(&world.level, renderer)
 
 	render_player(world, assets, renderer)
 	render_bullets(world, assets, renderer)

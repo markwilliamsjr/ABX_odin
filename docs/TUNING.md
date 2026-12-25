@@ -74,8 +74,11 @@ first pass and needs testing; the probability and lull tables are tuned by feel.
 |---|---|---|
 | `FORMATION_WEIGHTS` | per block 0–4 (Line/V/Semi/Circle/Grid/Stag/Sine): 900/100/0/0/0/0/0, 700/150/150/0/0/0/0, 550/150/150/150/0/0/0, 450/130/130/130/80/80/0, 400/110/110/110/90/90/90 | `src/level.odin` |
 | `FORMATION_SPACING_GAP` | 4 logical px added to the widest unlocked sprite; open tuning | `src/enemy.odin` |
-| Semicircle/circle radius fraction | seeded 0.6–1.0 | `src/level.odin` |
+| Semicircle/circle radius fraction | seeded 0.6–1.0; scales both ellipse axes | `src/level.odin` |
+| Circle ring gap | `min_spacing` (radial) | `src/procedural.odin` |
+| V ring gap | `min_spacing` (perpendicular) | `src/procedural.odin` |
 | Sine amplitude fraction / frequency | seeded 0.5–1.0 / 1.0–2.0 | `src/level.odin` |
+| Region kind filter | literal: a kind must seat at least one; consider capacity weighting | `src/level.odin` |
 
 Formation spacing is derived per wave: the widest `width`/`height` among the
 unlocked species plus `FORMATION_SPACING_GAP`. The gap is an open tuning number;
@@ -84,6 +87,25 @@ high-count waves can log a spawn shortfall until multi-ring/multi-region work.
 
 First pass; change during testing. Line stays the plurality and each block
 unlocks a silhouette.
+
+## Regions
+
+| Constant | Current | Where |
+|---|---|---|
+| Region count | `clamp((level - 1) / 5 + 1, 1, MAX_REGIONS)` | `src/procedural.odin` |
+| Axis weight | 650 permille to split the longer side | `src/procedural.odin` |
+| Split ratio | 0.25–0.75; sliver 0.10–0.25 at 200 permille | `src/procedural.odin` |
+| Region gap | 0.5 × `min_spacing` | `src/procedural.odin` |
+| Minimum region | one `min_spacing` per dimension and seats 2 in a line | `src/procedural.odin` |
+| Formation band height | 25/30/35/40/50% of screen height by 5-level block | `src/procedural.odin` |
+| Entry side weight | `1_000_000 / (1_000 + dist²)` per available point | `src/level.odin` |
+
+The band grows in stair steps every five levels, from the top quarter to the top
+half of the screen; `BAND_HEIGHT_PERMILLE` is a first pass and is tuned by feel.
+
+The region layout is drawn once per level from `(level_seed, .Level, 1)`. The
+count split across regions is proportional to capacity with largest remainder,
+so small waves can leave a region empty.
 
 ## Bacteria behavior
 

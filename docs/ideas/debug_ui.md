@@ -311,6 +311,7 @@ Additional considerations:
 - [ ] Add enemy spawning.
 - [ ] Add collision visualization toggle.
 - [ ] Add hitbox visualization toggle.
+- [ ] Add region tint toggle (the per-region debug tint exists; it currently follows the global debug toggle).
 - [ ] Preserve useful keyboard shortcuts.
 
 **Completion criteria:** Debug actions can be triggered through the UI without directly modifying authoritative game state.

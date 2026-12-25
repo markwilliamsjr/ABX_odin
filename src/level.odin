@@ -9,6 +9,8 @@ import sdl "vendor:sdl2"
 // ---- Constants ----
 
 ENTRY_POINT_COUNT :: 15
+ENTRY_SIDE_WEIGHT_SCALE :: 1_000_000
+ENTRY_SIDE_DIST_FLOOR :: 1_000
 FLEE_THRESHOLD_PER_BUFF :: 50
 MODE_FILL_PERMILLE :: [5]int{1000, 800, 650, 500, 400}
 SEAT_BASE_PERMILLE :: [5]int{900, 725, 650, 575, 500}
@@ -84,8 +86,7 @@ Wave :: struct {
 	seat_permille:                                                                          int,
 	telegraph_ticks:                                                                        int,
 	handoff_started:                                                                        bool,
-	formation_params:                                                                       FormationParams,
-	formation_bounds:                                                                       FormationBounds,
+	formation_params:                                                                       [MAX_REGIONS]FormationParams,
 	borrowed_count:                                                                         int,
 	borrowed:                                                                               [MAX_ENEMIES]BorrowedSlot,
 	// Slot was spawned and its owner is still in play. Cleared on kill and flee.
@@ -104,6 +105,8 @@ Level :: struct {
 	level_end, flee_prohibited:           bool,
 	fakeout_armed:                        bool,
 	overrides:                            WaveOverrides,
+	regions:                              [MAX_REGIONS]FormationBounds,
+	region_count:                         int,
 }
 
 WaveOverrides :: struct {
@@ -130,6 +133,8 @@ wave_init :: proc(
 	enemy_count, level: int,
 	wave_index: int,
 	flee_prohibited: bool,
+	region_count: int,
+	region_bounds: []FormationBounds,
 ) {
 	wave.index = wave_index
 	wave.level = level
@@ -172,12 +177,11 @@ wave_init :: proc(
 	seat_rng := runtime.default_random_generator(&seat_rng_state)
 	wave.seat_permille = seat_permille_picker(wave.level, seat_rng)
 
-	region_size, region_count := compute_formation_bounds(wp)
 	wave.region_count = region_count
 
 	entry_rules: EntryRules
 
-	if level <= 2 {
+	if level <= 2 && region_count == 1 {
 		entry_rules = EntryRules {
 			available_points = ENTRY_POINTS[2:3],
 			count            = region_count,
@@ -185,19 +189,39 @@ wave_init :: proc(
 	} else {
 		entry_rules = EntryRules {
 			available_points = ENTRY_POINTS[:],
+			region_bounds    = region_bounds,
 			count            = region_count,
 		}
 	}
 
-	entry_point_result, entry_ok := generate_entry_points(entry_rng, entry_rules)
-	if !entry_ok {
-		// TODO added fall back
+	if entry_rules.count > len(entry_rules.available_points) {
+		fmt.printfln(
+			"[wave %v] entry guard: %v region(s), %v entry point(s)",
+			wave.index,
+			region_count,
+			len(entry_rules.available_points),
+		)
+		entry_rules.count = len(entry_rules.available_points)
 	}
 
-	wave.formation_bounds = region_size[0]
+	entry_point_result, entry_ok := generate_entry_points(entry_rng, entry_rules)
+	if !entry_ok {
+		fmt.printfln("[wave %v] entry fallback: top-center", wave.index)
+	}
 
 	for i in 0 ..< region_count {
-		wave.region_start[i] = entry_point_result.start_points[i]
+		start := ENTRY_POINTS[2]
+		if i < entry_point_result.count {
+			start = entry_point_result.start_points[i]
+		}
+		wave.region_start[i] = start
+		fmt.printfln(
+			"[wave %v] region %v entry=(%v, %v)",
+			wave.index,
+			i,
+			start.x,
+			start.y,
+		)
 	}
 
 	wave.path = wp.path_type
@@ -219,6 +243,19 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 	level.level_number = level_number
 	level_seed := derive_seed(master_seed, .Level, level.level_number)
 	level_params := level_to_params(level.level_number)
+
+	// Region layout is a per-level draw, kept on its own seed triple so no
+	// existing draw moves. Waves still use region 0 until 3A.3b1.
+	region_rng_state := rand.create(derive_seed(level_seed, .Level, 1))
+	region_rng := runtime.default_random_generator(&region_rng_state)
+	band, _ := compute_formation_bounds(&level_params)
+	level.regions, level.region_count = compute_regions(
+		level.level_number,
+		band[0],
+		bacteria_formation_spacing(level_params.species_unlocked),
+		region_rng,
+	)
+
 	wave_rng_state := rand.create(derive_seed(level_seed, .Level, 0))
 	wave_rng := runtime.default_random_generator(&wave_rng_state)
 	cap := clamp(level_params.enemy_budget / ASSUMED_MIN_ENEMIES_PER_WAVE, 1, MAX_WAVES)
@@ -269,6 +306,8 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 			level_number,
 			i,
 			level.flee_prohibited,
+			level.region_count,
+			level.regions[:level.region_count],
 		)
 		if level.overrides.mode != .None {
 			level.wave[i].handoff_mode =
@@ -353,39 +392,136 @@ wave_activate :: proc(level: ^Level, index: int) {
 
 	formation_rng_state := rand.create(derive_seed(wave.seed, .Formation, 0))
 	formation_rng := runtime.default_random_generator(&formation_rng_state)
+	probe_rng_state := rand.create(derive_seed(wave.seed, .Formation, 1))
+	probe_rng := runtime.default_random_generator(&probe_rng_state)
+
 	if level.overrides.formation_set {
-		wave.formation_params = formation_params_for(level.overrides.formation, formation_rng)
 		fmt.printfln("[wave %v] formation forced=%v", wave.index, level.overrides.formation)
-	} else {
-		wave.formation_params = formation_params_picker(wave.level, wave.index, formation_rng)
 	}
 
-	base := BasicGenerationParams {
-		bounds      = wave.formation_bounds,
-		min_spacing = bacteria_formation_spacing(wave.species_unlocked),
-		count       = wave.enemy_count,
-		positions   = &wave.formation_positions[0],
-	}
-	result := generate_formation(&base, wave.formation_params)
+	spacing := bacteria_formation_spacing(wave.species_unlocked)
 
-	for i in 0 ..< wave.region_count {
-		wave.region_enemy_count[i] = result.placed
+	// Probe each region's capacity for its formation kind, then split the
+	// wave count across regions proportional to capacity.
+	scratch: [MAX_ENEMIES]sdl.FPoint
+	capacities: [MAX_REGIONS]int
+	total_capacity := 0
+	for r in 0 ..< wave.region_count {
+		kind: FormationKind
+		if level.overrides.formation_set {
+			kind = level.overrides.formation
+		} else {
+			kind = formation_kind_picker(
+				wave.level,
+				level.regions[r],
+				spacing,
+				&scratch,
+				probe_rng,
+				formation_rng,
+			)
+		}
+		fmt.printfln("[wave %v] region %v formation=%v", wave.index, r, kind)
+		wave.formation_params[r] = formation_params_for(kind, formation_rng)
+
+		probe := BasicGenerationParams {
+			bounds      = level.regions[r],
+			min_spacing = spacing,
+			count       = MAX_ENEMIES,
+			positions   = &scratch,
+		}
+		capacities[r] = generate_formation(&probe, wave.formation_params[r]).placed
+		total_capacity += capacities[r]
+	}
+	shares := split_region_counts(
+		wave.enemy_count,
+		capacities,
+		wave.region_count,
+		total_capacity,
+	)
+
+	for r in 0 ..< wave.region_count {
+		wave.region_enemy_count[r] = 0
+		if shares[r] == 0 do continue
+		base := BasicGenerationParams {
+			bounds      = level.regions[r],
+			min_spacing = spacing,
+			count       = shares[r],
+			positions   = &wave.formation_positions[r],
+		}
+		placed := generate_formation(&base, wave.formation_params[r]).placed
+		wave.region_enemy_count[r] = placed
+		fmt.printfln(
+			"[wave %v] region %v: cap=%v share=%v placed=%v",
+			wave.index,
+			r,
+			capacities[r],
+			shares[r],
+			placed,
+		)
 	}
 
 	if wave.handoff_mode == .Fill && wave.borrowed_count > 0 {
-		n := min(wave.borrowed_count, wave.enemy_count)
-		for i in 0 ..< n {
-			wave.formation_positions[0][i] = wave.borrowed[i].position
+		// Seat borrowed destinations in spawn order: region 0's slots first,
+		// then region 1's, until the borrowed list or the slots run out.
+		b := 0
+		limit := min(wave.borrowed_count, wave.enemy_count)
+		for r in 0 ..< wave.region_count {
+			seated := 0
+			for s in 0 ..< wave.region_enemy_count[r] {
+				if b >= limit do break
+				wave.formation_positions[r][s] = wave.borrowed[b].position
+				b += 1
+				seated += 1
+			}
+			if seated > 0 {
+				fmt.printfln("[wave %v] fill region %v: seated=%v", wave.index, r, seated)
+			}
+			if b >= limit do break
 		}
-		wave.region_enemy_count[0] = max(wave.region_enemy_count[0], n)
+		if b < limit {
+			fmt.printfln("[wave %v] fill: dropped %v borrowed (no slots)", wave.index, limit - b)
+		}
 	}
 
 	fmt.printfln(
-		"[wave %v] activate placed=%v borrowed=%v",
+		"[wave %v] activate regions=%v total=%v borrowed=%v",
 		wave.index,
-		result.placed,
+		wave.region_count,
+		wave.enemy_count,
 		wave.borrowed_count,
 	)
+}
+
+// Split `total` across regions proportional to capacity with largest
+// remainder. Ties go to the lowest region index, and a share never exceeds a
+// region's capacity; when capacity runs out the level's shortfall log explains
+// the rest.
+split_region_counts :: proc(
+	total: int,
+	capacities: [MAX_REGIONS]int,
+	region_count, total_capacity: int,
+) -> (shares: [MAX_REGIONS]int) {
+	if total_capacity <= 0 do return
+	remainders: [MAX_REGIONS]int
+	assigned := 0
+	for r in 0 ..< region_count {
+		exact := total * capacities[r]
+		shares[r] = exact / total_capacity
+		remainders[r] = exact % total_capacity
+		assigned += shares[r]
+	}
+	for assigned < total {
+		best := -1
+		for r in 0 ..< region_count {
+			if shares[r] >= capacities[r] do continue
+			if best == -1 || remainders[r] > remainders[best] do best = r
+		}
+		if best == -1 do break
+		shares[best] += 1
+		remainders[best] = -1
+		assigned += 1
+	}
+	return
 }
 
 next_unspawned_wave :: proc(level: ^Level, after: int) -> int {
@@ -658,16 +794,45 @@ generate_entry_points :: proc(
 		return {}, false
 	}
 	pool := make([]int, len(rules.available_points), context.temp_allocator)
+	weights := make([]int, len(rules.available_points), context.temp_allocator)
 	for i in 0 ..< len(pool) do pool[i] = i
 	remaining := len(pool)
+	match_sides := rules.count > 1 && len(rules.region_bounds) >= rules.count
 
 	for i in 0 ..< rules.count {
-		r := rand.int_max(remaining, rng)
-		chosen := pool[r]
-		pool[r] = pool[remaining - 1]
+		chosen: int
+		if match_sides {
+			bounds := rules.region_bounds[i]
+			center_x := bounds.x + bounds.width * 0.5
+			center_y := bounds.y + bounds.height * 0.5
+
+			total := 0
+			for j in 0 ..< remaining {
+				point := rules.available_points[pool[j]]
+				dx := point.x - center_x
+				dy := point.y - center_y
+				dist2 := int(dx * dx + dy * dy)
+				total += max(1, ENTRY_SIDE_WEIGHT_SCALE / (ENTRY_SIDE_DIST_FLOOR + dist2))
+				weights[j] = total // prefix sum for the roll
+			}
+
+			roll := rand.int_range(0, total, rng)
+			chosen = remaining - 1
+			for j in 0 ..< remaining {
+				if roll < weights[j] {
+					chosen = j
+					break
+				}
+			}
+		} else {
+			chosen = rand.int_max(remaining, rng)
+		}
+
+		point := pool[chosen]
+		pool[chosen] = pool[remaining - 1]
 		remaining -= 1
 
-		result.start_points[i] = rules.available_points[chosen]
+		result.start_points[i] = rules.available_points[point]
 	}
 	result.count = rules.count
 	return result, true
@@ -710,24 +875,41 @@ FORMATION_WEIGHTS :: [5][FORMATION_KIND_COUNT]int {
 	{400, 110, 110, 110, 90, 90, 90}, // block 4+
 }
 
-formation_params_picker :: proc(
-	level, wave_index: int,
-	rng: runtime.Random_Generator,
-) -> FormationParams {
+formation_kind_picker :: proc(
+	level: int,
+	bounds: FormationBounds,
+	spacing: f32,
+	scratch: ^[MAX_ENEMIES]sdl.FPoint,
+	probe_rng, rng: runtime.Random_Generator,
+) -> FormationKind {
 	block := min((level - 1) / 5, 4)
 	weights := FORMATION_WEIGHTS
-	roll := rand.int_range(0, 1000, rng)
-	kind := FormationKind.Line
+
+	// Literal fit filter: drop kinds that cannot seat anything here. Tuning
+	// may later weight by capacity instead. See TUNING.md.
+	total := 0
+	valid: [FORMATION_KIND_COUNT]int
 	for w, i in weights[block] {
-		if roll < w {
-			kind = FormationKind(i)
-			break
+		if w == 0 do continue
+		probe := BasicGenerationParams {
+			bounds      = bounds,
+			min_spacing = spacing,
+			count       = 1,
+			positions   = scratch,
 		}
+		if generate_formation(&probe, formation_params_for(FormationKind(i), probe_rng)).placed == 0 {
+			continue
+		}
+		valid[i] = w
+		total += w
+	}
+
+	roll := rand.int_range(0, total, rng)
+	for w, i in valid {
+		if roll < w do return FormationKind(i)
 		roll -= w
 	}
-	fmt.printfln("[wave %v] formation=%v", wave_index, kind)
-
-	return formation_params_for(kind, rng)
+	return .Line
 }
 
 formation_params_for :: proc(

@@ -1,7 +1,10 @@
 package main
 
+import "base:runtime"
+import "core:fmt"
 import "core:hash"
 import "core:math"
+import "core:math/rand"
 import "core:mem"
 import sdl "vendor:sdl2"
 
@@ -9,6 +12,19 @@ import sdl "vendor:sdl2"
 MAX_SEGMENTS :: 4
 // A held bacterium must have finished its entry-angle ease before it may dive.
 DIVER_SETTLED_DEGREES :: 5.0
+
+// Region BSP; see docs/plans/3A.3-multiple-formations.md.
+REGION_AXIS_LONG_PERMILLE :: 650 // otherwise split the shorter side
+REGION_RATIO_MIN_PERMILLE :: 250
+REGION_RATIO_MAX_PERMILLE :: 750
+REGION_SLIVER_PERMILLE :: 200 // chance a split carves a thin region
+REGION_SLIVER_MIN_PERMILLE :: 100
+REGION_SLIVER_MAX_PERMILLE :: 250
+REGION_GAP_FRACTION :: 0.5 // of min_spacing, between regions
+MIN_REGION_ENEMIES :: 2 // a child must seat this many in a line
+// Formation band height by 5-level block: the arena grows in steps from the
+// top quarter to the top half of the screen. Tune in TUNING.md.
+BAND_HEIGHT_PERMILLE :: [5]int{250, 300, 350, 400, 500}
 
 // ---- Types ----
 PathType :: enum {
@@ -45,6 +61,7 @@ FormationResult :: struct {
 
 EntryRules :: struct {
 	available_points: []sdl.FPoint,
+	region_bounds:    []FormationBounds,
 	count:            int,
 }
 
@@ -168,6 +185,7 @@ level_to_params :: proc(level: int) -> WaveParams {
 		path_type = .Line_Ish,
 		formation_params = LineParams{max_per_row = -1, row_spacing_fraction = 1.0},
 		diver_selection_rule = .First_Found,
+		level = level,
 	}
 	wp.speed_scalar = 1.0 + f32(block_number) * 0.2 + f32(level_in_block) * 0.1
 	return wp
@@ -319,6 +337,11 @@ compute_line_layout :: proc(
 
 line_generate :: proc(base: ^BasicGenerationParams, params: LineParams) -> FormationResult {
 	line_layout := compute_line_layout(base.bounds, params, base.min_spacing)
+	if params.stagger {
+		// Stagger only reads across rows, so aim for two rows when the count allows.
+		line_layout.cols = clamp((base.count + 1) / 2, 1, line_layout.cols)
+		line_layout.max_count = line_layout.rows * line_layout.cols
+	}
 	placed := min(base.count, line_layout.max_count)
 	remaining := base.count - placed
 
@@ -414,15 +437,37 @@ arc_generate :: proc(
 	return FormationResult{placed = placed, remaining = remaining}
 }
 
-// Ring centered in the bounds; the radius is capped by half the band height so
-// it stays inside the band. Closed so the first and last points do not coincide.
+// Concentric closed ellipses, outer first, until the count is placed or a ring
+// cannot seat a point. Rings are one min_spacing apart. Multi-ring is kept even
+// when the outer ring alone seats the wave: region bounds are expected to
+// shrink with multi-region work, and then the inner rings carry the count.
 circle_generate :: proc(base: ^BasicGenerationParams, radius_fraction: f32) -> FormationResult {
-	r := min(base.bounds.width / 2, base.bounds.height / 2) * radius_fraction
+	rx := base.bounds.width / 2 * radius_fraction
+	ry := base.bounds.height / 2 * radius_fraction
 	center := sdl.FPoint {
 		x = base.bounds.x + base.bounds.width / 2,
 		y = base.bounds.y + base.bounds.height / 2,
 	}
-	return arc_generate(base, center, r, r, 0, 2 * math.PI, true)
+
+	ring_positions: [MAX_ENEMIES]sdl.FPoint
+	placed := 0
+	for rx > 0 && ry > 0 && placed < base.count && placed < MAX_ENEMIES {
+		ring := BasicGenerationParams {
+			bounds      = base.bounds,
+			min_spacing = base.min_spacing,
+			count       = base.count - placed,
+			positions   = &ring_positions,
+		}
+		result := arc_generate(&ring, center, rx, ry, 0, 2 * math.PI, true)
+		for i in 0 ..< result.placed {
+			base.positions[placed + i] = ring_positions[i]
+		}
+		placed += result.placed
+		rx -= base.min_spacing
+		ry -= base.min_spacing
+	}
+
+	return FormationResult{placed = placed, remaining = base.count - placed}
 }
 
 // Uniform lattice: one column count for every row, with a partial last row
@@ -437,9 +482,16 @@ grid_generate :: proc(base: ^BasicGenerationParams, params: GridParams) -> Forma
 	remaining := base.count - placed
 	if placed == 0 do return FormationResult{placed = 0, remaining = remaining}
 
-	cols := min(layout.cols, placed)
-	h_step := base.bounds.width / f32(cols + 1)
+	// Aspect-aware: aim for cells shaped like the band, then respect the rows
+	// the band height can hold.
+	cols := int(math.ceil(math.sqrt(f32(placed) * base.bounds.width / base.bounds.height)))
 	rows := (placed + cols - 1) / cols
+	if rows > layout.rows {
+		cols = (placed + layout.rows - 1) / layout.rows
+		rows = (placed + cols - 1) / cols
+	}
+	cols = clamp(cols, 1, placed)
+	h_step := base.bounds.width / f32(cols + 1)
 	v_step := base.bounds.height / f32(rows + 1)
 
 	for i in 0 ..< placed {
@@ -477,8 +529,8 @@ sine_generate :: proc(base: ^BasicGenerationParams, params: SineParams) -> Forma
 	return FormationResult{placed = placed, remaining = remaining}
 }
 
-// V wedge: apex at bottom-center, arms to the top corners, filled outward from
-// the apex alternating arms.
+// V wedge: apex at bottom-center, arms to the top corners. Rings are nested V
+// outlines, outer first, one min_spacing apart perpendicular to the arms.
 v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
 	apex := sdl.FPoint {
 		x = base.bounds.x + base.bounds.width / 2,
@@ -486,25 +538,47 @@ v_generate :: proc(base: ^BasicGenerationParams) -> FormationResult {
 	}
 	half_width := base.bounds.width / 2
 	arm_length := math.sqrt(half_width * half_width + base.bounds.height * base.bounds.height)
-	per_arm := int(arm_length / base.min_spacing)
-	capacity := 1 + 2 * per_arm
-	placed := min(base.count, capacity, MAX_ENEMIES)
-	remaining := base.count - placed
+	if arm_length <= 0 || base.bounds.height <= 0 {
+		return FormationResult{placed = 0, remaining = base.count}
+	}
+	sin_half := half_width / arm_length
+	// Vertical apex rise that puts adjacent arm lines min_spacing apart.
+	ring_step := base.min_spacing / sin_half
 
-	for i in 0 ..< placed {
-		if i == 0 {
-			base.positions[i] = apex
-			continue
+	placed := 0
+	ring := 0
+	for placed < base.count && placed < MAX_ENEMIES {
+		ring_apex_y := apex.y - f32(ring) * ring_step
+		if ring_apex_y <= base.bounds.y do break
+		// Length of this ring's arm before it leaves the band.
+		arm := (ring_apex_y - base.bounds.y) * arm_length / base.bounds.height
+		if arm < base.min_spacing do break
+
+		ring_capacity := 1 + 2 * int(arm / base.min_spacing)
+		ring_count := min(base.count - placed, ring_capacity)
+		// Spread the ring's points over the arm when it is not full, and keep
+		// the two arms at least min_spacing apart at equal distance.
+		step := max(base.min_spacing, arm / f32(max(ring_count / 2, 1)))
+		step = max(step, base.min_spacing / (2 * sin_half))
+		step = min(step, arm)
+
+		for i in 0 ..< ring_count {
+			if i == 0 {
+				base.positions[placed] = {apex.x, ring_apex_y}
+			} else {
+				k := f32((i - 1) / 2 + 1) * step / arm_length
+				dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
+				base.positions[placed] = {
+					apex.x + dir * half_width * k,
+					ring_apex_y - base.bounds.height * k,
+				}
+			}
+			placed += 1
 		}
-		k := f32((i - 1) / 2 + 1) * base.min_spacing / arm_length
-		dir := f32(-1) if (i - 1) % 2 == 0 else f32(1)
-		base.positions[i] = {
-			apex.x + dir * half_width * k,
-			apex.y - base.bounds.height * k,
-		}
+		ring += 1
 	}
 
-	return FormationResult{placed = placed, remaining = remaining}
+	return FormationResult{placed = placed, remaining = base.count - placed}
 }
 
 compute_formation_bounds :: proc(
@@ -513,14 +587,171 @@ compute_formation_bounds :: proc(
 	region_size: [MAX_REGIONS]FormationBounds,
 	region_count: int,
 ) {
+	band_heights := BAND_HEIGHT_PERMILLE
 	region_size[0] = FormationBounds {
 		x      = f32(SCREEN_WIDTH) * 0.1,
 		y      = f32(SCREEN_HEIGHT) * 0.05,
 		width  = f32(SCREEN_WIDTH) * 0.8,
-		height = f32(SCREEN_HEIGHT) * 0.25,
+		height = f32(SCREEN_HEIGHT) * f32(band_heights[min((wp.level - 1) / 5, 4)]) / 1000,
 	}
 	region_count = 1
 	return region_size, region_count
+}
+
+// Cut the band into up to (level - 1) / 5 + 1 non-overlapping regions with a
+// seeded BSP. Splits prefer the longer side, may carve a sliver, and are
+// refused when either child cannot seat MIN_REGION_ENEMIES in a line.
+// `regions` comes back sorted top-to-bottom, then left-to-right.
+compute_regions :: proc(
+	level: int,
+	band: FormationBounds,
+	spacing: f32,
+	rng: runtime.Random_Generator,
+) -> (
+	regions: [MAX_REGIONS]FormationBounds,
+	count: int,
+) {
+	target := clamp((level - 1) / 5 + 1, 1, MAX_REGIONS)
+	regions[0] = band
+	count = 1
+	gap := spacing * REGION_GAP_FRACTION
+
+	for count < target {
+		total_area := 0
+		for i in 0 ..< count do total_area += int(regions[i].width * regions[i].height)
+		if total_area <= 0 do break
+		roll := rand.int_range(0, total_area, rng)
+		chosen := 0
+		acc := 0
+		for i in 0 ..< count {
+			acc += int(regions[i].width * regions[i].height)
+			if roll < acc {
+				chosen = i
+				break
+			}
+		}
+
+		split := false
+		for attempt in 0 ..< count {
+			i := (chosen + attempt) % count
+			if split_region(&regions[i], &regions[count], spacing, gap, rng) {
+				count += 1
+				split = true
+				break
+			}
+		}
+		if !split do break
+	}
+
+	// Stable order: top to bottom, then left to right.
+	for i in 1 ..< count {
+		v := regions[i]
+		j := i - 1
+		for j >= 0 && (regions[j].y > v.y || (regions[j].y == v.y && regions[j].x > v.x)) {
+			regions[j + 1] = regions[j]
+			j -= 1
+		}
+		regions[j + 1] = v
+	}
+
+	fmt.printfln("[regions] level=%v count=%v target=%v", level, count, target)
+	for i in 0 ..< count {
+		fmt.printfln(
+			"[region %v] x=%.1f y=%.1f w=%.1f h=%.1f",
+			i,
+			regions[i].x,
+			regions[i].y,
+			regions[i].width,
+			regions[i].height,
+		)
+	}
+	if count < target do fmt.printfln("[regions] stopped early: no region can split")
+
+	return
+}
+
+// Split `into` along one axis, writing the second child to `extra`. Returns
+// false and changes nothing when neither axis can produce two valid children.
+split_region :: proc(
+	into: ^FormationBounds,
+	extra: ^FormationBounds,
+	spacing, gap: f32,
+	rng: runtime.Random_Generator,
+) -> bool {
+	long_is_x := into.width >= into.height
+	axis_x := long_is_x
+	if rand.int_range(0, 1000, rng) >= REGION_AXIS_LONG_PERMILLE do axis_x = !long_is_x
+
+	for attempt in 0 ..< 2 {
+		ax := axis_x if attempt == 0 else !axis_x
+		if split_region_axis(into, extra, ax, spacing, gap, rng) do return true
+	}
+	return false
+}
+
+split_region_axis :: proc(
+	into: ^FormationBounds,
+	extra: ^FormationBounds,
+	axis_x: bool,
+	spacing, gap: f32,
+	rng: runtime.Random_Generator,
+) -> bool {
+	length := into.width if axis_x else into.height
+	if length <= gap do return false
+
+	ratio := f32(rand.int_range(REGION_RATIO_MIN_PERMILLE, REGION_RATIO_MAX_PERMILLE + 1, rng)) /
+		1000
+	if rand.int_range(0, 1000, rng) < REGION_SLIVER_PERMILLE {
+		sliver := f32(
+			rand.int_range(REGION_SLIVER_MIN_PERMILLE, REGION_SLIVER_MAX_PERMILLE + 1, rng),
+		) / 1000
+		if rand.int_range(0, 2, rng) == 0 {
+			ratio = sliver
+		} else {
+			ratio = 1 - sliver
+		}
+	}
+
+	a_len := length * ratio - gap / 2
+	b_len := length * (1 - ratio) - gap / 2
+	if a_len <= 0 || b_len <= 0 do return false
+
+	// Clamp the ratio so both children keep at least one spacing on this axis.
+	min_ratio := (spacing + gap / 2) / length
+	if min_ratio >= 1 - min_ratio do return false
+	ratio = clamp(ratio, min_ratio, 1 - min_ratio)
+	a_len = length * ratio - gap / 2
+	b_len = length * (1 - ratio) - gap / 2
+
+	a := into^
+	b := into^
+	if axis_x {
+		a.width = a_len
+		b.x = into.x + length * ratio + gap / 2
+		b.width = b_len
+	} else {
+		a.height = a_len
+		b.y = into.y + length * ratio + gap / 2
+		b.height = b_len
+	}
+
+	if !region_can_seat(a, spacing) || !region_can_seat(b, spacing) do return false
+
+	into^ = a
+	extra^ = b
+	return true
+}
+
+region_can_seat :: proc(bounds: FormationBounds, spacing: f32) -> bool {
+	// A sprite needs its own spacing in both directions; the line layout alone
+	// floors rows and columns at one and would accept a hairline strip.
+	if bounds.width < spacing || bounds.height < spacing do return false
+	layout := compute_line_layout(
+		bounds,
+		LineParams{max_per_row = -1, row_spacing_fraction = 1.0},
+		spacing,
+	)
+	return layout.max_count >= MIN_REGION_ENEMIES
 }
 
 select_first_found :: proc(wave: ^Wave, bacteria: ^Bacteria) -> int {
