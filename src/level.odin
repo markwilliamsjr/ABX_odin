@@ -91,6 +91,16 @@ Wave :: struct {
 	borrowed:                                                                               [MAX_ENEMIES]BorrowedSlot,
 	// Slot was spawned and its owner is still in play. Cleared on kill and flee.
 	slot_alive:                                                                             [MAX_REGIONS][MAX_ENEMIES]bool,
+	// Species assigned at activation by depth (3A.4).
+	slot_species:                                                                           [MAX_REGIONS][MAX_ENEMIES]BacteriaSpecies,
+	// Returner assignments in pick order: which slot each returning
+	// bacterium lands in, with its roster buffs. Compact by design: a
+	// per-slot buff array pushed Game past the vet stack warning size.
+	returner_count:                                                                        int,
+	returner_region:                                                                       [MAX_ENEMIES]int,
+	returner_slot:                                                                         [MAX_ENEMIES]int,
+	returner_buffs:                                                                        [MAX_ENEMIES][MAX_BUFFS]BuffInstance,
+	returner_buff_count:                                                                    [MAX_ENEMIES]int,
 }
 
 BorrowedSlot :: struct {
@@ -115,8 +125,10 @@ WaveOverrides :: struct {
 	seat:          int,
 	fakeout:       int,
 	lull:          int,
-	formation:     FormationKind,
-	formation_set: bool,
+	formation:             FormationKind,
+	formation_layers:      [MAX_FORMATION_LAYERS]FormationKind,
+	formation_layer_count: int,
+	formation_set:         bool,
 }
 
 HandoffMode :: enum {
@@ -149,6 +161,12 @@ wave_init :: proc(
 	wave.fled_count = 0
 	wave.spawn_region = 0
 	wave.species_unlocked = wp.species_unlocked
+	wave.slot_species = {}
+	wave.returner_count = 0
+	wave.returner_region = {}
+	wave.returner_slot = {}
+	wave.returner_buffs = {}
+	wave.returner_buff_count = {}
 
 	wave.threshold_crossed = false
 	wave.formation_complete = false
@@ -321,7 +339,7 @@ level_init :: proc(level: ^Level, master_seed: u64, level_number: int) {
 
 }
 
-wave_activate :: proc(level: ^Level, index: int) {
+wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 	wave := &level.wave[index]
 	if wave.handoff_started do return
 	wave.handoff_started = true
@@ -405,31 +423,64 @@ wave_activate :: proc(level: ^Level, index: int) {
 	// wave count across regions proportional to capacity.
 	scratch: [MAX_ENEMIES]sdl.FPoint
 	capacities: [MAX_REGIONS]int
+	layer_capacities: [MAX_REGIONS][MAX_FORMATION_LAYERS]int
+	total_layer_capacities: [MAX_REGIONS]int
 	total_capacity := 0
 	for r in 0 ..< wave.region_count {
-		kind: FormationKind
 		if level.overrides.formation_set {
-			kind = level.overrides.formation
+			wave.formation_params[r] = formation_spec_for_kinds(
+				level.overrides.formation_layers,
+				level.overrides.formation_layer_count,
+				level.regions[r],
+				spacing,
+				formation_rng,
+				wave.index,
+				r,
+			)
+			fmt.printfln(
+				"[wave %v] region %v formation=%v layers=%v",
+				wave.index,
+				r,
+				wave.formation_params[r].layers[0].kind,
+				wave.formation_params[r].layer_count,
+			)
 		} else {
-			kind = formation_kind_picker(
+			wave.formation_params[r] = formation_spec_picker(
 				wave.level,
 				level.regions[r],
 				spacing,
 				&scratch,
 				probe_rng,
 				formation_rng,
+				wave.index,
+				r,
 			)
+			spec := wave.formation_params[r]
+			if spec.layer_count > 1 {
+				fmt.printfln(
+					"[wave %v] region %v formation=%v layers=%v",
+					wave.index,
+					r,
+					spec.layers[0].kind,
+					spec.layer_count,
+				)
+			} else {
+				fmt.printfln("[wave %v] region %v formation=%v", wave.index, r, spec.layers[0].kind)
+			}
 		}
-		fmt.printfln("[wave %v] region %v formation=%v", wave.index, r, kind)
-		wave.formation_params[r] = formation_params_for(kind, formation_rng)
 
-		probe := BasicGenerationParams {
-			bounds      = level.regions[r],
-			min_spacing = spacing,
-			count       = MAX_ENEMIES,
-			positions   = &scratch,
+		spec := wave.formation_params[r]
+		for l in 0 ..< spec.layer_count {
+			layer_capacities[r][l] = probe_layer_capacity(
+				level.regions[r],
+				spacing,
+				spec,
+				l,
+				&scratch,
+			)
+			total_layer_capacities[r] += layer_capacities[r][l]
 		}
-		capacities[r] = generate_formation(&probe, wave.formation_params[r]).placed
+		capacities[r] = total_layer_capacities[r]
 		total_capacity += capacities[r]
 	}
 	shares := split_region_counts(
@@ -442,13 +493,63 @@ wave_activate :: proc(level: ^Level, index: int) {
 	for r in 0 ..< wave.region_count {
 		wave.region_enemy_count[r] = 0
 		if shares[r] == 0 do continue
-		base := BasicGenerationParams {
-			bounds      = level.regions[r],
-			min_spacing = spacing,
-			count       = shares[r],
-			positions   = &wave.formation_positions[r],
+		spec := wave.formation_params[r]
+		placed := 0
+		layer_shares: [MAX_FORMATION_LAYERS]int
+		layer_placed: [MAX_FORMATION_LAYERS]int
+
+		if spec.layer_count > 1 {
+			layer_shares = split_layer_counts(
+				shares[r],
+				layer_capacities[r],
+				spec.layer_count,
+				total_layer_capacities[r],
+			)
+			offset := 0
+			for l in 0 ..< spec.layer_count {
+				sub := BasicGenerationParams {
+					bounds      = level.regions[r],
+					min_spacing = spacing,
+					count       = MAX_ENEMIES,
+					positions   = &scratch,
+				}
+				if l > 0 do sub.bounds = spec.layers[l].bounds
+				result := generate_layer(&sub, spec.layers[l].params)
+
+				// Drop carved points, then subsample the kept list evenly
+				// down to this layer's share.
+				kept := 0
+				for i in 0 ..< result.placed {
+					if point_carved_by_later_layers(spec, l, scratch[i], spacing) do continue
+					scratch[kept] = scratch[i]
+					kept += 1
+				}
+				taken := 0
+				if kept > 0 && layer_shares[l] == 1 {
+					wave.formation_positions[r][offset] = scratch[kept / 2]
+					taken = 1
+				} else if kept > 0 {
+					for s in 0 ..< layer_shares[l] {
+						idx := s * (kept - 1) / max(layer_shares[l] - 1, 1)
+						wave.formation_positions[r][offset] = scratch[idx]
+						offset += 1
+						taken += 1
+					}
+				}
+				layer_placed[l] = taken
+				placed += taken
+				if taken == 1 && kept > 0 do offset += 1
+			}
+		} else {
+			base := BasicGenerationParams {
+				bounds      = level.regions[r],
+				min_spacing = spacing,
+				count       = shares[r],
+				positions   = &wave.formation_positions[r],
+			}
+			placed = generate_formation(&base, spec).placed
 		}
-		placed := generate_formation(&base, wave.formation_params[r]).placed
+
 		wave.region_enemy_count[r] = placed
 		fmt.printfln(
 			"[wave %v] region %v: cap=%v share=%v placed=%v",
@@ -458,6 +559,20 @@ wave_activate :: proc(level: ^Level, index: int) {
 			shares[r],
 			placed,
 		)
+		if spec.layer_count > 1 {
+			for l in 0 ..< spec.layer_count {
+				fmt.printfln(
+					"[wave %v] region %v layer %v kind=%v cap=%v share=%v placed=%v",
+					wave.index,
+					r,
+					l,
+					spec.layers[l].kind,
+					layer_capacities[r][l],
+					layer_shares[l],
+					layer_placed[l],
+				)
+			}
+		}
 	}
 
 	if wave.handoff_mode == .Fill && wave.borrowed_count > 0 {
@@ -482,6 +597,114 @@ wave_activate :: proc(level: ^Level, index: int) {
 			fmt.printfln("[wave %v] fill: dropped %v borrowed (no slots)", wave.index, limit - b)
 		}
 	}
+
+	// Species-by-depth assignment (3A.4): build the instance list (due
+	// returners first, then the fresh composition), then place each instance
+	// into a remaining slot weighted by depth_score.
+	species_total := 0
+	for r in 0 ..< wave.region_count {
+		species_total += wave.region_enemy_count[r]
+	}
+	species_due := min(return_roster_due_count(roster), species_total)
+	species_fresh := species_total - species_due
+	unlocked := clamp(wave.species_unlocked, 1, len(BACTERIA_DEFS))
+
+	species_rng_state := rand.create(derive_seed(wave.seed, .Species, 0))
+	species_rng := runtime.default_random_generator(&species_rng_state)
+
+	instances: [MAX_ENEMIES]BacteriaSpecies
+	for i in 0 ..< species_due {
+		instances[i] = roster.entries[i].species
+	}
+	for i in 0 ..< species_fresh {
+		instances[species_due + i] = BacteriaSpecies(rand.int_range(0, unlocked, species_rng))
+	}
+
+	slot_taken: [MAX_REGIONS][MAX_ENEMIES]bool
+
+	band_min_y := level.regions[0].y
+	band_max_y := level.regions[0].y + level.regions[0].height
+	for r in 1 ..< wave.region_count {
+		band_min_y = min(band_min_y, level.regions[r].y)
+		band_max_y = max(band_max_y, level.regions[r].y + level.regions[r].height)
+	}
+
+	slot_weights: [MAX_REGIONS][MAX_ENEMIES]int
+	for i in 0 ..< species_total {
+		sp := instances[i]
+		pref := get_bacteria_def(sp).preferred_depth
+		total_weight := 0
+		for r in 0 ..< wave.region_count {
+			for s in 0 ..< wave.region_enemy_count[r] {
+				if slot_taken[r][s] do continue
+				depth := formation_slot_depth(
+					wave.formation_positions[r][s],
+					level.regions[r],
+					band_min_y,
+					band_max_y,
+				)
+				diff := depth - pref
+				if diff < 0 do diff = -diff
+				score := int(1000.0 * (1.0 - diff))
+				slot_weights[r][s] = score
+				total_weight += score
+			}
+		}
+		if total_weight <= 0 do continue
+		roll := rand.int_range(0, total_weight, species_rng)
+		picked_r, picked_s := -1, -1
+		acc := 0
+		for r in 0 ..< wave.region_count {
+			for s in 0 ..< wave.region_enemy_count[r] {
+				if slot_taken[r][s] do continue
+				acc += slot_weights[r][s]
+				if roll < acc {
+					picked_r, picked_s = r, s
+					break
+				}
+			}
+			if picked_r >= 0 do break
+		}
+		if picked_r >= 0 {
+			slot_taken[picked_r][picked_s] = true
+			wave.slot_species[picked_r][picked_s] = sp
+			if i < species_due {
+				entry := roster.entries[i]
+				ordinal := wave.returner_count
+				wave.returner_region[ordinal] = picked_r
+				wave.returner_slot[ordinal] = picked_s
+				wave.returner_buffs[ordinal] = entry.buffs
+				wave.returner_buff_count[ordinal] = entry.buff_count
+				wave.returner_count += 1
+			}
+		}
+	}
+
+	// Assigned returners leave the roster now, highest index first so lower
+	// indices stay valid. Their species/buffs live on Wave, so a failed
+	// spawn retry cannot lose them.
+	for i := species_due - 1; i >= 0; i -= 1 {
+		_, _ = return_roster_remove_at(roster, i)
+	}
+
+	back_counts: [BacteriaSpecies]int
+	front_counts: [BacteriaSpecies]int
+	for r in 0 ..< wave.region_count {
+		for s in 0 ..< wave.region_enemy_count[r] {
+			depth := formation_slot_depth(
+				wave.formation_positions[r][s],
+				level.regions[r],
+				band_min_y,
+				band_max_y,
+			)
+			if depth < 1.0 / 3.0 {
+				back_counts[wave.slot_species[r][s]] += 1
+			} else if depth >= 2.0 / 3.0 {
+				front_counts[wave.slot_species[r][s]] += 1
+			}
+		}
+	}
+	fmt.printfln("[wave %v] depth back=%v front=%v", wave.index, back_counts, front_counts)
 
 	fmt.printfln(
 		"[wave %v] activate regions=%v total=%v borrowed=%v",
@@ -572,20 +795,18 @@ wave_update :: proc(
 			destination := wave.formation_positions[wave.spawn_region][wave.spawn_index]
 			path_data := generate_entry_path(wave.path, start, destination)
 
-			due := return_roster_front_due(roster)
-			species: BacteriaSpecies = .Strep
+			species := wave.slot_species[wave.spawn_region][wave.spawn_index]
 			buff: [MAX_BUFFS]BuffInstance
 			buff_count := 0
-			if due {
-				entry := roster.entries[0]
-				species = entry.species
-				buff = entry.buffs
-				buff_count = entry.buff_count
-			} else {
-				rng_state := rand.create(derive_seed(wave.seed, .Wave, 1 + wave.spawn_index))
-				rng := runtime.default_random_generator(&rng_state)
-				count := min(wave.species_unlocked, len(BACTERIA_DEFS))
-				species = BacteriaSpecies(rand.int_range(0, count, rng))
+			is_returner := false
+			for i in 0 ..< wave.returner_count {
+				if wave.returner_region[i] == wave.spawn_region &&
+				   wave.returner_slot[i] == wave.spawn_index {
+					is_returner = true
+					buff = wave.returner_buffs[i]
+					buff_count = wave.returner_buff_count[i]
+					break
+				}
 			}
 
 			params := BacteriaSpawnParams {
@@ -604,8 +825,7 @@ wave_update :: proc(
 				return
 			}
 			wave.slot_alive[wave.spawn_region][wave.spawn_index] = true
-			if due {
-				_, _ = return_roster_pop(roster)
+			if is_returner {
 				fmt.printfln(
 					"[wave %v] return: slot=%v species=%v buffs=%v",
 					wave.index,
@@ -875,6 +1095,26 @@ FORMATION_WEIGHTS :: [5][FORMATION_KIND_COUNT]int {
 	{400, 110, 110, 110, 90, 90, 90}, // block 4+
 }
 
+FormationPattern :: struct {
+	name:        string,
+	layers:      [MAX_FORMATION_LAYERS]FormationKind,
+	layer_count: int,
+}
+
+FORMATION_PATTERN_COUNT :: 4
+
+// Two-layer patterns; inner bounds and drop rules come from
+// formation_spec_for_kinds. First-pass table, tuned in Step 5.
+FORMATION_PATTERNS :: [FORMATION_PATTERN_COUNT]FormationPattern {
+	{name = "grid_circle", layers = {.Grid, .Circle, .Line, .Line}, layer_count = 2},
+	{name = "grid_v", layers = {.Grid, .V, .Line, .Line}, layer_count = 2},
+	{name = "line_circle", layers = {.Line, .Circle, .Line, .Line}, layer_count = 2},
+	{name = "circle_grid", layers = {.Circle, .Grid, .Line, .Line}, layer_count = 2},
+}
+
+// Per-block chance a region draws a pattern instead of a simple kind.
+FORMATION_PATTERN_PERMILLE :: [5]int{0, 80, 120, 180, 250}
+
 formation_kind_picker :: proc(
 	level: int,
 	bounds: FormationBounds,
@@ -912,10 +1152,152 @@ formation_kind_picker :: proc(
 	return .Line
 }
 
+// Draw a composite spec for one region, or fall back to a simple kind when
+// the block roll misses or no pattern fits this region. Pattern decisions
+// ride the probe stream; params for a successful pattern draw from `rng`.
+formation_spec_picker :: proc(
+	level: int,
+	bounds: FormationBounds,
+	spacing: f32,
+	scratch: ^[MAX_ENEMIES]sdl.FPoint,
+	probe_rng, rng: runtime.Random_Generator,
+	wave_index, region_index: int,
+) -> FormationParams {
+	block := min((level - 1) / 5, 4)
+	pattern_permille := FORMATION_PATTERN_PERMILLE
+	if pattern_permille[block] > 0 &&
+	   rand.int_range(0, 1000, probe_rng) < pattern_permille[block] {
+		if spec, ok := formation_pattern_picker(
+			bounds,
+			spacing,
+			scratch,
+			probe_rng,
+			rng,
+			wave_index,
+			region_index,
+		); ok {
+			return spec
+		}
+	}
+	kind := formation_kind_picker(level, bounds, spacing, scratch, probe_rng, rng)
+	return formation_params_for(kind, rng)
+}
+
+// Pick uniformly among patterns whose frame seats in `bounds` and whose core
+// seats in the centered half-size inner bounds. Falls back when none fit.
+formation_pattern_picker :: proc(
+	bounds: FormationBounds,
+	spacing: f32,
+	scratch: ^[MAX_ENEMIES]sdl.FPoint,
+	probe_rng, rng: runtime.Random_Generator,
+	wave_index, region_index: int,
+) -> (FormationParams, bool) {
+	patterns := FORMATION_PATTERNS
+	valid: [FORMATION_PATTERN_COUNT]bool
+	valid_count := 0
+	for pattern, i in patterns {
+		frame_probe := BasicGenerationParams {
+			bounds      = bounds,
+			min_spacing = spacing,
+			count       = 1,
+			positions   = scratch,
+		}
+		if generate_formation(&frame_probe, formation_params_for(pattern.layers[0], probe_rng)).placed == 0 {
+			continue
+		}
+		inner := formation_bounds_fraction(bounds, 0.25, 0.25, 0.5, 0.5)
+		if inner.width < spacing || inner.height < spacing do continue
+		core_probe := BasicGenerationParams {
+			bounds      = inner,
+			min_spacing = spacing,
+			count       = 1,
+			positions   = scratch,
+		}
+		if generate_formation(&core_probe, formation_params_for(pattern.layers[1], probe_rng)).placed == 0 {
+			continue
+		}
+		valid[i] = true
+		valid_count += 1
+	}
+	if valid_count == 0 do return {}, false
+
+	pick := rand.int_range(0, valid_count, probe_rng)
+	chosen := 0
+	for _, i in patterns {
+		if !valid[i] do continue
+		if pick == 0 {
+			chosen = i
+			break
+		}
+		pick -= 1
+	}
+	pattern := patterns[chosen]
+	fmt.printfln("[wave %v] region %v pattern=%v", wave_index, region_index, pattern.name)
+	spec := formation_spec_for_kinds(
+		pattern.layers,
+		pattern.layer_count,
+		bounds,
+		spacing,
+		rng,
+		wave_index,
+		region_index,
+	)
+	return spec, spec.layer_count > 1
+}
+
 formation_params_for :: proc(
 	kind: FormationKind,
 	rng: runtime.Random_Generator,
 ) -> FormationParams {
+	spec := FormationParams{layer_count = 1}
+	spec.layers[0] = FormationLayer {
+		kind   = kind,
+		params = formation_layer_params(kind, rng),
+	}
+	return spec
+}
+
+// Build an override spec from the CLI kind list for one region. Inner layers
+// get centered bounds at half the previous layer's size on each axis; a layer
+// whose bounds cannot seat min_spacing is dropped (and deeper ones with it).
+formation_spec_for_kinds :: proc(
+	kinds: [MAX_FORMATION_LAYERS]FormationKind,
+	layer_count: int,
+	bounds: FormationBounds,
+	spacing: f32,
+	rng: runtime.Random_Generator,
+	wave_index, region_index: int,
+) -> FormationParams {
+	spec := FormationParams{}
+	count := clamp(layer_count, 1, MAX_FORMATION_LAYERS)
+	shrink := f32(1)
+	for i in 0 ..< count {
+		layer := FormationLayer{kind = kinds[i]}
+		if i > 0 {
+			shrink *= 0.5
+			inset := (1 - shrink) / 2
+			layer.bounds = formation_bounds_fraction(bounds, inset, inset, shrink, shrink)
+			if layer.bounds.width < spacing || layer.bounds.height < spacing {
+				fmt.printfln(
+					"[wave %v] region %v layer %v dropped (bounds too small)",
+					wave_index,
+					region_index,
+					i,
+				)
+				break
+			}
+		}
+		layer.params = formation_layer_params(kinds[i], rng)
+		spec.layers[spec.layer_count] = layer
+		spec.layer_count += 1
+	}
+	return spec
+}
+
+formation_layer_params :: proc(
+	kind: FormationKind,
+	rng: runtime.Random_Generator,
+) -> FormationLayerParams {
 	switch kind {
 	case .Line:
 		return LineParams{max_per_row = -1, row_spacing_fraction = 1.0}

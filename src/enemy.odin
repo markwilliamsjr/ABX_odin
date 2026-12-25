@@ -154,6 +154,7 @@ BacteriaDefinition :: struct {
 	offset_x, offset_y:  int,
 	frame_count:         int,
 	frame_duration:      f32,
+	preferred_depth:     f32,
 	texture_path:        string,
 }
 
@@ -232,6 +233,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		offset_y = 0,
 		frame_count = 16,
 		frame_duration = 1.0 / 16,
+		preferred_depth = 0.5,
 		texture_path = "assets/bacteria/strep.png",
 	},
 	.Staph = {
@@ -249,6 +251,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		offset_y = 2,
 		frame_count = 8,
 		frame_duration = 1.0 / 16,
+		preferred_depth = 0.7,
 		texture_path = "assets/bacteria/staph.png",
 	},
 	.Ecoli = {
@@ -266,6 +269,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		offset_y = 0,
 		frame_count = 8,
 		frame_duration = 1.0 / 16,
+		preferred_depth = 0.8,
 		texture_path = "assets/bacteria/ecoli.png",
 	},
 	.Pseudomonas = {
@@ -283,6 +287,7 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		offset_y = 0,
 		frame_count = 1,
 		frame_duration = 0.0,
+		preferred_depth = 0.2,
 		texture_path = "assets/bacteria/pseudomonas.png",
 	},
 }
@@ -1112,6 +1117,17 @@ return_roster_pop :: proc(roster: ^ReturnRoster) -> (PendingBacteria, bool) {
 	return entry, true
 }
 
+return_roster_remove_at :: proc(roster: ^ReturnRoster, index: int) -> (PendingBacteria, bool) {
+	if index < 0 || index >= roster.count do return {}, false
+	removed := roster.entries[index]
+	for i in index + 1 ..< roster.count {
+		roster.entries[i - 1] = roster.entries[i]
+	}
+	roster.count -= 1
+	roster.entries[roster.count] = {}
+	return removed, true
+}
+
 return_roster_tick :: proc(roster: ^ReturnRoster) {
 	for i in 0 ..< roster.count {
 		if roster.entries[i].waves_until_return > 0 {
@@ -1123,6 +1139,16 @@ return_roster_tick :: proc(roster: ^ReturnRoster) {
 return_roster_front_due :: proc(roster: ^ReturnRoster) -> bool {
 	if roster.count == 0 do return false
 	return roster.entries[0].waves_until_return == 0
+}
+
+// Number of leading roster entries due to return this wave. Matches the
+// spawn loop's front-pop behavior: only a due prefix can return.
+return_roster_due_count :: proc(roster: ^ReturnRoster) -> int {
+	count := 0
+	for count < roster.count && roster.entries[count].waves_until_return == 0 {
+		count += 1
+	}
+	return count
 }
 
 buff_fraction_permille :: proc(level: int, rng: runtime.Random_Generator) -> int {

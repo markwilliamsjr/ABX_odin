@@ -148,6 +148,8 @@ world_init :: proc(game: ^Game) {
 		fakeout       = game.config.fakeout,
 		lull          = game.config.lull,
 		formation     = game.config.formation,
+		formation_layers = game.config.formation_layers,
+		formation_layer_count = game.config.formation_layer_count,
 		formation_set = game.config.formation_set,
 	}
 	level_init(&game.world.level, game.world.master_seed, game.config.level)
@@ -196,7 +198,9 @@ world_update :: proc(
 		tick_step := f32(ticks_this_frame) / f32(TICK_RATE)
 		level := &game.world.level
 		player_update(&game.world.player, keystate, delta_time)
-		player_fire_bullet(&game.world.player, &game.world.bullets, keystate)
+		if level.wave_count > 0 && level.wave[0].formation_complete {
+			player_fire_bullet(&game.world.player, &game.world.bullets, keystate)
+		}
 		bullet_update(&game.world.bullets, delta_time)
 		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x, game.world.player.y)
 		collision_update(&game.world.bullets, level)
@@ -217,7 +221,7 @@ world_update :: proc(
 				}
 				w := &level.wave[i]
 
-				wave_activate(level, i)
+				wave_activate(level, i, &game.world.return_roster)
 				wave_update(
 					w,
 					&level.bacteria,

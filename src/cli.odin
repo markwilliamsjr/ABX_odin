@@ -23,6 +23,8 @@ Config :: struct {
 	mode:                   ModeOverride,
 	seat, fakeout, lull:    int,
 	formation:              FormationKind,
+	formation_layers:       [MAX_FORMATION_LAYERS]FormationKind,
+	formation_layer_count:  int,
 	formation_set:          bool,
 }
 
@@ -39,7 +41,29 @@ config_default :: proc(config: ^Config) {
 	config.fakeout = -1
 	config.lull = -1
 	config.formation = .Line
+	config.formation_layers[0] = .Line
+	config.formation_layer_count = 1
 	config.formation_set = false
+}
+
+parse_formation_kind :: proc(name: string) -> (FormationKind, bool) {
+	switch name {
+	case "line":
+		return .Line, true
+	case "v":
+		return .V, true
+	case "semi", "semicircle":
+		return .Semicircle, true
+	case "circle":
+		return .Circle, true
+	case "grid":
+		return .Grid, true
+	case "staggered", "stagger":
+		return .Staggered, true
+	case "sine":
+		return .Sine, true
+	}
+	return .Line, false
 }
 
 parse_args :: proc(config: ^Config, args: []string) -> CLI_State {
@@ -193,28 +217,33 @@ parse_args :: proc(config: ^Config, args: []string) -> CLI_State {
 			if (index + 1) >= len(args) {
 				return .ERROR
 			}
-			switch args[index + 1] {
-			case "line":
-				config.formation = .Line
-			case "v":
-				config.formation = .V
-			case "semi", "semicircle":
-				config.formation = .Semicircle
-			case "circle":
-				config.formation = .Circle
-			case "grid":
-				config.formation = .Grid
-			case "staggered", "stagger":
-				config.formation = .Staggered
-			case "sine":
-				config.formation = .Sine
-			case:
+			value := args[index + 1]
+			layers: [MAX_FORMATION_LAYERS]FormationKind
+			layer_count := 0
+			valid := true
+			start := 0
+			for i in 0 ..= len(value) {
+				if i < len(value) && value[i] != '+' do continue
+				kind, kind_ok := parse_formation_kind(value[start:i])
+				if !kind_ok || layer_count >= MAX_FORMATION_LAYERS {
+					valid = false
+					break
+				}
+				layers[layer_count] = kind
+				layer_count += 1
+				start = i + 1
+			}
+			if !valid || layer_count == 0 {
 				fmt.eprintfln(
-					"Invalid value %q for formation. Must be line, v, semi, circle, grid, staggered or sine",
-					args[index + 1],
+					"Invalid value %q for formation. Must be line, v, semi, circle, grid, staggered or sine, optionally joined with '+' (up to %v layers)",
+					value,
+					MAX_FORMATION_LAYERS,
 				)
 				return .ERROR
 			}
+			config.formation_layers = layers
+			config.formation_layer_count = layer_count
+			config.formation = layers[0]
 			config.formation_set = true
 			index += 2
 		} else if args[index] == "-h" || args[index] == "--help" {
@@ -243,7 +272,7 @@ help_useage :: proc() {
 	fmt.println("  --seat <n>      Override the fill seat threshold - <0..1000>")
 	fmt.println("  --fakeout <n>   Override the fake-out chance in permille - <0..1000>")
 	fmt.println("  --lull <n>      Override the fake-out lull in ticks")
-	fmt.println("  --formation <f> Force a layout - <line|v|semi|circle|grid|staggered|sine>")
+	fmt.println("  --formation <f> Force a layout - <line|v|semi|circle|grid|staggered|sine>, optionally composite e.g. grid+circle")
 	fmt.println("  -h, --help      Show help menu")
 	fmt.println("")
 	fmt.println("The active seed is printed at startup. Reproduce a run by")

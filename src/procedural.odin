@@ -10,6 +10,7 @@ import sdl "vendor:sdl2"
 
 // ---- Constants ----
 MAX_SEGMENTS :: 4
+MAX_FORMATION_LAYERS :: 4
 // A held bacterium must have finished its entry-angle ease before it may dive.
 DIVER_SETTLED_DEGREES :: 5.0
 
@@ -25,6 +26,9 @@ MIN_REGION_ENEMIES :: 2 // a child must seat this many in a line
 // Formation band height by 5-level block: the arena grows in steps from the
 // top quarter to the top half of the screen. Tune in TUNING.md.
 BAND_HEIGHT_PERMILLE :: [5]int{250, 300, 350, 400, 500}
+// Species-placement depth mix: this share is position within the slot's own
+// region, the rest is position across the whole band. First pass; tune by feel.
+DEPTH_REGION_WEIGHT_PERMILLE :: 500
 
 // ---- Types ----
 PathType :: enum {
@@ -49,6 +53,7 @@ SeedCategory :: enum {
 	Level,
 	Buff,
 	Handoff,
+	Species,
 }
 
 FormationBounds :: struct {
@@ -82,7 +87,6 @@ WaveParams :: struct {
 	enemy_budget, max_simult_divers, species_unlocked, level: int,
 	speed_scalar, spawn_delay, dive_delay:                    f32,
 	path_type:                                                PathType,
-	formation_params:                                         FormationParams,
 	diver_selection_rule:                                     DiverSelectionRule,
 }
 
@@ -93,13 +97,24 @@ BasicGenerationParams :: struct {
 	bounds:      FormationBounds,
 }
 
-FormationParams :: union {
+FormationLayerParams :: union {
 	LineParams,
 	VParams,
 	SemicircleParams,
 	CircleParams,
 	GridParams,
 	SineParams,
+}
+
+FormationLayer :: struct {
+	kind:   FormationKind,
+	params: FormationLayerParams,
+	bounds: FormationBounds,
+}
+
+FormationParams :: struct {
+	layers:      [MAX_FORMATION_LAYERS]FormationLayer,
+	layer_count: int,
 }
 
 LineParams :: struct {
@@ -141,6 +156,32 @@ generate_formation :: proc(
 	base: ^BasicGenerationParams,
 	params: FormationParams,
 ) -> FormationResult {
+	total := 0
+	for layer_index in 0 ..< params.layer_count {
+		layer := params.layers[layer_index]
+		sub := base^
+		sub.count = base.count - total
+		// Layer 0 is the frame: it always uses the region bounds.
+		if layer_index > 0 {
+			sub.bounds = layer.bounds
+		}
+		scratch: [MAX_ENEMIES]sdl.FPoint
+		sub.positions = &scratch
+		result := generate_layer(&sub, layer.params)
+		for i in 0 ..< result.placed {
+			if total + i >= MAX_ENEMIES do break
+			base.positions[total + i] = scratch[i]
+		}
+		total += result.placed
+		if total >= base.count do break
+	}
+	return FormationResult{placed = total, remaining = base.count - total}
+}
+
+generate_layer :: proc(
+	base: ^BasicGenerationParams,
+	params: FormationLayerParams,
+) -> FormationResult {
 	switch fp in params {
 	case LineParams:
 		return line_generate(base, fp)
@@ -169,6 +210,131 @@ generate_formation :: proc(
 	return {}
 }
 
+formation_bounds_fraction :: proc(
+	outer: FormationBounds,
+	fx, fy, fw, fh: f32,
+) -> FormationBounds {
+	return FormationBounds {
+		x      = outer.x + outer.width * fx,
+		y      = outer.y + outer.height * fy,
+		width  = outer.width * fw,
+		height = outer.height * fh,
+	}
+}
+
+// Depth of a formation slot for species placement: 0 at the back, 1 at the
+// front (player side). Mixes the slot's position within its region with its
+// position across the whole band, weighted by DEPTH_REGION_WEIGHT_PERMILLE.
+formation_slot_depth :: proc(
+	pos: sdl.FPoint,
+	region: FormationBounds,
+	band_min_y, band_max_y: f32,
+) -> f32 {
+	region_depth := clamp((pos.y - region.y) / region.height, 0, 1)
+	band_height := band_max_y - band_min_y
+	if band_height <= 0 do return region_depth
+	band_depth := clamp((pos.y - band_min_y) / band_height, 0, 1)
+	weight := f32(DEPTH_REGION_WEIGHT_PERMILLE) / 1000
+	return clamp(weight * region_depth + (1 - weight) * band_depth, 0, 1)
+}
+
+point_in_bounds :: proc(point: sdl.FPoint, bounds: FormationBounds, inflate: f32) -> bool {
+	return point.x >= bounds.x - inflate &&
+	       point.x <= bounds.x + bounds.width + inflate &&
+	       point.y >= bounds.y - inflate &&
+	       point.y <= bounds.y + bounds.height + inflate
+}
+
+// True when `point` lies inside a later (inner) layer's bounds inflated by
+// spacing, so outer points stay at least spacing clear of the carved core.
+point_carved_by_later_layers :: proc(
+	spec: FormationParams,
+	layer_index: int,
+	point: sdl.FPoint,
+	spacing: f32,
+) -> bool {
+	for later in layer_index + 1 ..< spec.layer_count {
+		if point_in_bounds(point, spec.layers[later].bounds, spacing) do return true
+	}
+	return false
+}
+
+// Capacity of one layer at MAX_ENEMIES, dropping points inside a later
+// (inner) layer's bounds inflated by min_spacing, so frame points stay clear
+// of the carved core. Layer 0 uses `bounds`; later layers use their own.
+probe_layer_capacity :: proc(
+	bounds: FormationBounds,
+	min_spacing: f32,
+	spec: FormationParams,
+	layer_index: int,
+	scratch: ^[MAX_ENEMIES]sdl.FPoint,
+) -> int {
+	if layer_index < 0 || layer_index >= spec.layer_count do return 0
+	sub := BasicGenerationParams {
+		bounds      = bounds,
+		min_spacing = min_spacing,
+		count       = MAX_ENEMIES,
+		positions   = scratch,
+	}
+	if layer_index > 0 {
+		sub.bounds = spec.layers[layer_index].bounds
+	}
+	result := generate_layer(&sub, spec.layers[layer_index].params)
+	kept := 0
+	for i in 0 ..< result.placed {
+		if !point_carved_by_later_layers(spec, layer_index, scratch[i], min_spacing) {
+			kept += 1
+		}
+	}
+	return kept
+}
+
+// Split `total` across layers proportional to capacity with largest remainder,
+// reserving one slot per layer that can seat anything (in layer order) so an
+// inner layer is never empty when the wave can feed it. Shares never exceed
+// capacity and sum to min(total, total_capacity).
+split_layer_counts :: proc(
+	total: int,
+	capacities: [MAX_FORMATION_LAYERS]int,
+	layer_count, total_capacity: int,
+) -> (shares: [MAX_FORMATION_LAYERS]int) {
+	if total_capacity <= 0 || total <= 0 do return
+	target := min(total, total_capacity)
+
+	reserved := 0
+	for i in 0 ..< layer_count {
+		if capacities[i] > 0 && reserved < target {
+			shares[i] = 1
+			reserved += 1
+		}
+	}
+	remaining := target - reserved
+	if remaining <= 0 do return
+
+	remainders: [MAX_FORMATION_LAYERS]int
+	assigned := 0
+	for i in 0 ..< layer_count {
+		if capacities[i] <= 0 do continue
+		exact := remaining * capacities[i]
+		add := min(exact / total_capacity, capacities[i] - shares[i])
+		shares[i] += add
+		remainders[i] = exact % total_capacity
+		assigned += add
+	}
+	for assigned < remaining {
+		best := -1
+		for i in 0 ..< layer_count {
+			if shares[i] >= capacities[i] do continue
+			if best == -1 || remainders[i] > remainders[best] do best = i
+		}
+		if best == -1 do break
+		shares[best] += 1
+		remainders[best] = -1
+		assigned += 1
+	}
+	return
+}
+
 // ---- Update ----
 
 // ---- Helper ----
@@ -183,7 +349,6 @@ level_to_params :: proc(level: int) -> WaveParams {
 		max_simult_divers = 1,
 		spawn_delay = 0.3,
 		path_type = .Line_Ish,
-		formation_params = LineParams{max_per_row = -1, row_spacing_fraction = 1.0},
 		diver_selection_rule = .First_Found,
 		level = level,
 	}
