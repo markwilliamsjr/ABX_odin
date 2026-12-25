@@ -422,7 +422,6 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 	// Probe each region's capacity for its formation kind, then split the
 	// wave count across regions proportional to capacity.
 	scratch: [MAX_ENEMIES]sdl.FPoint
-	capacities: [MAX_REGIONS]int
 	layer_capacities: [MAX_REGIONS][MAX_FORMATION_LAYERS]int
 	total_layer_capacities: [MAX_REGIONS]int
 	total_capacity := 0
@@ -437,13 +436,6 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				wave.index,
 				r,
 			)
-			fmt.printfln(
-				"[wave %v] region %v formation=%v layers=%v",
-				wave.index,
-				r,
-				wave.formation_params[r].layers[0].kind,
-				wave.formation_params[r].layer_count,
-			)
 		} else {
 			wave.formation_params[r] = formation_spec_picker(
 				wave.level,
@@ -455,26 +447,21 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				wave.index,
 				r,
 			)
-			spec := wave.formation_params[r]
-			if spec.layer_count > 1 {
-				fmt.printfln(
-					"[wave %v] region %v formation=%v layers=%v",
-					wave.index,
-					r,
-					spec.layers[0].kind,
-					spec.layer_count,
-				)
-			} else {
-				fmt.printfln("[wave %v] region %v formation=%v", wave.index, r, spec.layers[0].kind)
-			}
 		}
+		spec := &wave.formation_params[r]
+		fmt.printfln(
+			"[wave %v] region %v formation=%v layers=%v",
+			wave.index,
+			r,
+			spec.layers[0].kind,
+			spec.layer_count,
+		)
 
-		spec := wave.formation_params[r]
 		for l in 0 ..< spec.layer_count {
 			layer_capacities[r][l] = probe_layer_capacity(
 				level.regions[r],
 				spacing,
-				spec,
+				spec^,
 				l,
 				&scratch,
 			)
@@ -483,12 +470,11 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				fmt.printfln("[wave %v] region %v layer %v empty after carve", wave.index, r, l)
 			}
 		}
-		capacities[r] = total_layer_capacities[r]
-		total_capacity += capacities[r]
+		total_capacity += total_layer_capacities[r]
 	}
 	shares := split_region_counts(
 		wave.enemy_count,
-		capacities,
+		total_layer_capacities,
 		wave.region_count,
 		total_capacity,
 	)
@@ -496,7 +482,7 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 	for r in 0 ..< wave.region_count {
 		wave.region_enemy_count[r] = 0
 		if shares[r] == 0 do continue
-		spec := wave.formation_params[r]
+		spec := &wave.formation_params[r]
 		placed := 0
 		layer_shares: [MAX_FORMATION_LAYERS]int
 		layer_placed: [MAX_FORMATION_LAYERS]int
@@ -523,15 +509,18 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				// down to this layer's share.
 				kept := 0
 				for i in 0 ..< result.placed {
-					if point_carved_by_later_layers(spec, l, scratch[i], spacing) do continue
+					if point_carved_by_later_layers(spec^, l, scratch[i], spacing) do continue
 					scratch[kept] = scratch[i]
 					kept += 1
 				}
 				taken := 0
 				if kept > 0 && layer_shares[l] == 1 {
 					wave.formation_positions[r][offset] = scratch[kept / 2]
+					offset += 1
 					taken = 1
 				} else if kept > 0 {
+					// share <= capacity == kept (probe and placement generate
+					// identical points), so idx stays in range and distinct.
 					for s in 0 ..< layer_shares[l] {
 						idx := s * (kept - 1) / max(layer_shares[l] - 1, 1)
 						wave.formation_positions[r][offset] = scratch[idx]
@@ -541,7 +530,6 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				}
 				layer_placed[l] = taken
 				placed += taken
-				if taken == 1 && kept > 0 do offset += 1
 			}
 		} else {
 			base := BasicGenerationParams {
@@ -550,7 +538,7 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				count       = shares[r],
 				positions   = &wave.formation_positions[r],
 			}
-			placed = generate_formation(&base, spec).placed
+			placed = generate_formation(&base, spec^).placed
 		}
 
 		wave.region_enemy_count[r] = placed
@@ -558,7 +546,7 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 			"[wave %v] region %v: cap=%v share=%v placed=%v",
 			wave.index,
 			r,
-			capacities[r],
+			total_layer_capacities[r],
 			shares[r],
 			placed,
 		)
@@ -632,28 +620,42 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 		band_max_y = max(band_max_y, level.regions[r].y + level.regions[r].height)
 	}
 
+	slot_depth: [MAX_REGIONS][MAX_ENEMIES]f32
+	for r in 0 ..< wave.region_count {
+		for s in 0 ..< wave.region_enemy_count[r] {
+			slot_depth[r][s] = formation_slot_depth(
+				wave.formation_positions[r][s],
+				level.regions[r],
+				band_min_y,
+				band_max_y,
+			)
+		}
+	}
+
 	slot_weights: [MAX_REGIONS][MAX_ENEMIES]int
+	returner_pick_failed := false
 	for i in 0 ..< species_total {
 		sp := instances[i]
 		pref := get_bacteria_def(sp).preferred_depth
+		if i < species_due && returner_pick_failed do continue
 		total_weight := 0
 		for r in 0 ..< wave.region_count {
 			for s in 0 ..< wave.region_enemy_count[r] {
 				if slot_taken[r][s] do continue
-				depth := formation_slot_depth(
-					wave.formation_positions[r][s],
-					level.regions[r],
-					band_min_y,
-					band_max_y,
-				)
-				diff := depth - pref
+				diff := slot_depth[r][s] - pref
 				if diff < 0 do diff = -diff
 				score := int(1000.0 * (1.0 - diff))
 				slot_weights[r][s] = score
 				total_weight += score
 			}
 		}
-		if total_weight <= 0 do continue
+		if total_weight <= 0 {
+			// Unreachable while preferred depths stay in (0, 1) and a slot
+			// remains (scores > 0). Guard anyway: a failed returner pick
+			// must not lose roster data (see prefix drop below).
+			if i < species_due do returner_pick_failed = true
+			continue
+		}
 		roll := rand.int_range(0, total_weight, species_rng)
 		picked_r, picked_s := -1, -1
 		acc := 0
@@ -680,29 +682,23 @@ wave_activate :: proc(level: ^Level, index: int, roster: ^ReturnRoster) {
 				wave.returner_buff_count[ordinal] = entry.buff_count
 				wave.returner_count += 1
 			}
+		} else if i < species_due {
+			returner_pick_failed = true
 		}
 	}
 
-	// Assigned returners leave the roster now, highest index first so lower
-	// indices stay valid. Their species/buffs live on Wave, so a failed
+	// Assigned returners (a prefix of the due entries) leave the roster in
+	// one compaction pass. Their species/buffs live on Wave, so a failed
 	// spawn retry cannot lose them.
-	for i := species_due - 1; i >= 0; i -= 1 {
-		_, _ = return_roster_remove_at(roster, i)
-	}
+	return_roster_drop_prefix(roster, wave.returner_count)
 
 	back_counts: [BacteriaSpecies]int
 	front_counts: [BacteriaSpecies]int
 	for r in 0 ..< wave.region_count {
 		for s in 0 ..< wave.region_enemy_count[r] {
-			depth := formation_slot_depth(
-				wave.formation_positions[r][s],
-				level.regions[r],
-				band_min_y,
-				band_max_y,
-			)
-			if depth < 1.0 / 3.0 {
+			if slot_depth[r][s] < 1.0 / 3.0 {
 				back_counts[wave.slot_species[r][s]] += 1
-			} else if depth >= 2.0 / 3.0 {
+			} else if slot_depth[r][s] >= 2.0 / 3.0 {
 				front_counts[wave.slot_species[r][s]] += 1
 			}
 		}
@@ -1107,7 +1103,8 @@ FormationPattern :: struct {
 FORMATION_PATTERN_COUNT :: 4
 
 // Two-layer patterns; inner bounds and drop rules come from
-// formation_spec_for_kinds. First-pass table, tuned in Step 5.
+// formation_spec_for_kinds. First-pass table, tuned in Step 5. Layer slots
+// 2-3 are padded with .Line and unused (layer_count governs).
 FORMATION_PATTERNS :: [FORMATION_PATTERN_COUNT]FormationPattern {
 	{name = "grid_circle", layers = {.Grid, .Circle, .Line, .Line}, layer_count = 2},
 	{name = "grid_v", layers = {.Grid, .V, .Line, .Line}, layer_count = 2},

@@ -1104,28 +1104,17 @@ return_roster_push :: proc(roster: ^ReturnRoster, entry: PendingBacteria) {
 	)
 }
 
-return_roster_pop :: proc(roster: ^ReturnRoster) -> (PendingBacteria, bool) {
-	if roster.count == 0 {
-		return {}, false
+// Drop the first `count` roster entries in one compaction pass. Due
+// entries are always a prefix (see return_roster_due_count).
+return_roster_drop_prefix :: proc(roster: ^ReturnRoster, count: int) {
+	n := clamp(count, 0, roster.count)
+	for i in n ..< roster.count {
+		roster.entries[i - n] = roster.entries[i]
 	}
-	entry := roster.entries[0]
-	for i in 1 ..< roster.count {
-		roster.entries[i - 1] = roster.entries[i]
+	roster.count -= n
+	for i in roster.count ..< roster.count + n {
+		roster.entries[i] = {}
 	}
-	roster.count -= 1
-	roster.entries[roster.count] = {}
-	return entry, true
-}
-
-return_roster_remove_at :: proc(roster: ^ReturnRoster, index: int) -> (PendingBacteria, bool) {
-	if index < 0 || index >= roster.count do return {}, false
-	removed := roster.entries[index]
-	for i in index + 1 ..< roster.count {
-		roster.entries[i - 1] = roster.entries[i]
-	}
-	roster.count -= 1
-	roster.entries[roster.count] = {}
-	return removed, true
 }
 
 return_roster_tick :: proc(roster: ^ReturnRoster) {
@@ -1134,11 +1123,6 @@ return_roster_tick :: proc(roster: ^ReturnRoster) {
 			roster.entries[i].waves_until_return -= 1
 		}
 	}
-}
-
-return_roster_front_due :: proc(roster: ^ReturnRoster) -> bool {
-	if roster.count == 0 do return false
-	return roster.entries[0].waves_until_return == 0
 }
 
 // Number of leading roster entries due to return this wave. Matches the
