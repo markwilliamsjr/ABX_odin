@@ -611,3 +611,18 @@ $ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 4 --waves 1 --formation g
 [wave 0] depth back=[.Strep = 2, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0] front=[.Strep = 2, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0]
 [wave 0] activate regions=1 total=11 borrowed=0
 ```
+
+## Cleanup: code review A-C
+```bash
+$ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 16 --waves 1 --formation grid (C1 regression)
+[wave 0] depth back=[.Strep = 2, .Staph = 0, .Ecoli = 3, .Pseudomonas = 5] front=[.Strep = 3, .Staph = 2, .Ecoli = 2, .Pseudomonas = 2]
+[wave 0] activate regions=4 total=34 borrowed=0
+$ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 4 --waves 1 --formation grid+circle (A4 regression)
+[wave 0] region 0 formation=Grid layers=2
+[wave 0] region 0: cap=35 share=11 placed=11
+[wave 0] region 0 layer 0 kind=Grid cap=18 share=6 placed=6
+[wave 0] region 0 layer 1 kind=Circle cap=17 share=5 placed=5
+[wave 0] activate regions=1 total=11 borrowed=0
+$ diff /tmp/opencode/cl1.log /tmp/opencode/cl2.log && echo DETERMINISTIC
+DETERMINISTIC
+```

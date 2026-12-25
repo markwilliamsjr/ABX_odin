@@ -79,6 +79,10 @@ The settled 3A.1 model:
 
 ## Recently landed
 
+- 2026-12-24: Code-review cleanup A–C: hoisted formation log, offset fix,
+  `capacities` alias removed, slot depths precomputed, prefix-drop roster
+  removal with failed-pick guard, dead roster helpers removed. D deferred
+  to 3A.9. Regression evidence in `docs/RESULTS.md`.
 - 2026-12-24: 3A.8 verified and closed (Step 5 evidence in `docs/RESULTS.md`):
   roadmap ticked, plan archived, layer slot order recorded in DECISIONS.
 - 2026-12-24: Carve-swallow fix: the pattern picker rejects any spec with a

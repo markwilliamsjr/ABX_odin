@@ -3,6 +3,11 @@
 Reviewed `src/cli.odin`, `src/enemy.odin`, `src/game.odin`, `src/level.odin`, `src/procedural.odin`.
 Docs untouched by this review. Findings ranked; no code changes made.
 
+**Outcome (2026-12-24):** Slices A–C implemented (see "Cleanup: code review
+A-C" in `docs/RESULTS.md`). Slice D deferred to the 3A.9 plan. The
+`pattern_permille` nit is rejected: the copy is required because Odin cannot
+index a constant array with a runtime index.
+
 ---
 
 ## Efficiency
