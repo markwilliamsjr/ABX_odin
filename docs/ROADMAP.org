@@ -636,7 +636,7 @@ be.
 |---------------+----------------------------------------+-----------------------------------------+--------+--------+---------------|
 | Strep         | Cocci in chains                        | Four-sphere diagonal chain              | 16     | 16×16  | Landed        |
 | Staph         | Cocci in grape clusters                | Six-sphere cluster                      | 8      | 16×16  | Frames held   |
-| E. coli       | Straight rod, peritrichous flagella     | 8×4 rod + two flagella                  | 8      | 24×16  | Missing art   |
+| E. coli       | Straight rod, peritrichous flagella     | 8×4 rod + two flagella                  | 8      | 16×16  | Frames held   |
 | Pseudomonas   | Curved rod, polar flagellum             | 9×4 curved rod + one flagellum          | 8      | 24×16  | Missing art   |
 | Clostridium   | Rod with terminal spore (drumstick)     | 9×5 rod, bulbous end; separate spore     | 4      | 24×16  | Phase 6       |
 | Klebsiella    | Plump rod with capsule                 | 8×4 rod inside a 1px halo               | 4      | 24×16  | Phase 6       |
@@ -652,7 +652,7 @@ be.
 
 *** Slice order
 
-- [ ] E. coli at 24×16, 8 frames. First test of 1px flagella at the new width.
+- [ ] E. coli at 16×16, 8 frames.
 - [ ] Pseudomonas at 24×16, 8 frames.
 - [ ] Clostridium at 24×16 plus a separate spore hazard sprite.
 - [ ] Klebsiella at 24×16 plus a capsule halo.

@@ -99,6 +99,16 @@ unlocks a silhouette.
 | `STAPH_FACING_MIN_SPEED` | 20 px/s horizontal before the sheet direction flips | `src/enemy.odin` |
 | `STAPH_DIVE_ANGLE_RATE` | 8.0 (short ease; higher snaps faster) | `src/enemy.odin` |
 | `STAPH_BURST_SPEED_MULT` | 2.0x movement speed during the burst | `src/enemy.odin` |
+| `ECOLI_IDLE_ANIM_MULT` | 0.5x frame rate while holding in formation | `src/enemy.odin` |
+| `ECOLI_ENTRY_DASH_DURATION` | 0.8 s per eased entry/return lunge | `src/enemy.odin` |
+| `ECOLI_ENTRY_PAUSE_DURATION` | 0.2 s hold on frame 6 between entry lunges | `src/enemy.odin` |
+| `ECOLI_ENTRY_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each entry lunge | `src/enemy.odin` |
+| `ECOLI_ENTRY_TURN_RATE` | 10.0 (higher turns to the path faster) | `src/enemy.odin` |
+| `ZIGZAG_DASH_DURATION` | 0.4 s per eased lunge | `src/enemy.odin` |
+| `ZIGZAG_PAUSE_DURATION` | 0.2 s hold on frame 6 between lunges | `src/enemy.odin` |
+| `ZIGZAG_AIM_DURATION` | 0.2 s aim cycle (frames 7, 8, 1) before each lunge | `src/enemy.odin` |
+| `ZIGZAG_TURN_RATE` | 10.0 (higher turns to the player faster) | `src/enemy.odin` |
+| `HUNTER_IDLE_TURN_RATE` | 2.0 (higher tracks the player faster while holding) | `src/enemy.odin` |
 
 ## Combat and survival
 

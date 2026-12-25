@@ -197,7 +197,7 @@ world_update :: proc(
 		player_update(&game.world.player, keystate, delta_time)
 		player_fire_bullet(&game.world.player, &game.world.bullets, keystate)
 		bullet_update(&game.world.bullets, delta_time)
-		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x)
+		bacteria_update(&level.bacteria, delta_time, tick_step, game.world.player.x, game.world.player.y)
 		collision_update(&game.world.bullets, level)
 		if level.wave_index < level.wave_count {
 			last_active := min(level.wave_index + WAVE_ACTIVE_AHEAD, level.wave_count - 1)
@@ -667,7 +667,9 @@ render_bacteria :: proc(world: ^World, assets: ^Assets, renderer: ^sdl.Renderer)
 				w = i32(def.width),
 				h = i32(def.height),
 			}
-			sdl.RenderCopyEx(renderer, texture, &src, &dst, f64(hot.angle), nil, .NONE)
+			flip := sdl.RendererFlip.NONE
+			if hot.species == .Ecoli do flip = .VERTICAL
+			sdl.RenderCopyEx(renderer, texture, &src, &dst, f64(hot.angle), nil, flip)
 		} else {
 			sdl.SetRenderDrawColor(renderer, def.r, def.g, def.b, 255)
 			sdl.RenderFillRect(renderer, &dst)

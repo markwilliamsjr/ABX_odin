@@ -20,6 +20,16 @@ STAPH_FACING_MIN_SPEED :: 20.0
 STAPH_DIVE_ANGLE_RATE :: 8.0
 STAPH_BURST_SPEED_MULT :: 2.0
 STREP_ENTRY_ANGLE_RATE :: 6.0
+ECOLI_IDLE_ANIM_MULT :: 0.5
+ECOLI_ENTRY_DASH_DURATION :: 0.8
+ECOLI_ENTRY_PAUSE_DURATION :: 0.2
+ECOLI_ENTRY_AIM_DURATION :: 0.2
+ECOLI_ENTRY_TURN_RATE :: 10.0
+ZIGZAG_DASH_DURATION :: 0.8
+ZIGZAG_PAUSE_DURATION :: 0.2
+ZIGZAG_AIM_DURATION :: 0.2
+ZIGZAG_TURN_RATE :: 10.0
+HUNTER_IDLE_TURN_RATE :: 2.0
 
 // ---- Types ----
 BacteriaSpecies :: enum {
@@ -36,6 +46,7 @@ Scatter_Phase :: enum {
 }
 
 Zigzag_Phase :: enum {
+	Aiming,
 	Dashing,
 	Pausing,
 }
@@ -80,13 +91,14 @@ Scatter_Dive :: struct {
 }
 
 Zigzag_Dive :: struct {
-	direction: int,
-	cooldown:  f32,
-	timer:     f32,
-	speed:     f32,
-	start_x:   f32,
-	start_y:   f32,
-	phase:     Zigzag_Phase,
+	direction:      int,
+	dash_duration:  f32,
+	pause_duration: f32,
+	timer:          f32,
+	speed:          f32,
+	start_x:        f32,
+	start_y:        f32,
+	phase:          Zigzag_Phase,
 }
 
 Sweep_Dive :: struct {
@@ -146,6 +158,8 @@ BacteriaCold :: struct {
 	entry_path_length:                                 f32,
 	entry_stage:                                       Staph_Entry_Stage,
 	entry_pause_timer:                                 f32,
+	entry_phase:                                       Zigzag_Phase,
+	entry_timer:                                       f32,
 	current_segment, buff_count:                       int,
 	pause_timer:                                       f32,
 	t, speed, speed_scalar:                            f32,
@@ -226,15 +240,15 @@ BACTERIA_DEFS := [BacteriaSpecies]BacteriaDefinition {
 		g = 100,
 		b = 200,
 		health = 6,
-		base_speed = 100.0,
+		base_speed = 50.0,
 		width = 16,
 		height = 16,
 		hb_height = 16,
 		hb_width = 16,
 		offset_x = 0,
 		offset_y = 0,
-		frame_count = 1,
-		frame_duration = 0.0,
+		frame_count = 8,
+		frame_duration = 1.0 / 16,
 		texture_path = "assets/bacteria/ecoli.png",
 	},
 	.Pseudomonas = {
@@ -292,6 +306,8 @@ bacteria_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, spawn_params: ^Bac
 	cold.return_initialized = false
 	cold.should_flee = false
 	cold.current_segment = 0
+	cold.entry_phase = .Aiming
+	cold.entry_timer = 0.0
 	cold.pause_timer = 0.0
 	cold.wave_index = spawn_params.wave_index
 	cold.formation_regions = spawn_params.formation_regions
@@ -344,13 +360,14 @@ bacteria_dive_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, player_x: f32
 		}
 	case .Ecoli:
 		cold.dive_type = Zigzag_Dive {
-			direction = player_x >= hot.x ? 1 : -1,
-			cooldown  = 0.2,
-			timer     = 0.0,
-			speed     = 300.0,
-			start_x   = hot.x,
-			start_y   = hot.y,
-			phase     = .Dashing,
+			direction      = player_x >= hot.x + f32(hot.width) * 0.5 ? 1 : -1,
+			dash_duration  = ZIGZAG_DASH_DURATION,
+			pause_duration = ZIGZAG_PAUSE_DURATION,
+			timer          = 0.0,
+			speed          = 200.0,
+			start_x        = hot.x,
+			start_y        = hot.y,
+			phase          = .Aiming,
 		}
 	case .Pseudomonas:
 		cps: [4]sdl.FPoint
@@ -394,6 +411,8 @@ bacteria_return_init :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time:
 			cold.formation_point,
 		)
 		cold.entry_path_length = estimate_bezier_arc_length(cold.entry_path)
+		cold.entry_phase = .Aiming
+		cold.entry_timer = 0.0
 	case .Pseudomonas:
 		cold.entry_path = generate_entry_path(
 			.Line_Ish,
@@ -459,7 +478,7 @@ staph_staged_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32
 			cold.entry_pause_timer = STAPH_ENTRY_PAUSE
 		}
 	case .Pause:
-		hot.angle = hot.angle + (0.0 - hot.angle) * (entry_dt * 2.0)
+		hot.angle = angle_approach(hot.angle, 0.0, 2.0, entry_dt)
 		cold.entry_pause_timer -= entry_dt
 		if cold.entry_pause_timer <= 0.0 do cold.entry_stage = .Snap
 	case .Snap:
@@ -479,6 +498,62 @@ staph_staged_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32
 			hot.x += to_x / dist * step
 			hot.y += to_y / dist * step
 			hot.angle = math.atan2(to_y, to_x) * (180.0 / math.PI) - 90.0
+		}
+	}
+}
+
+// Ecoli enters and returns in the dive's own rhythm: aim along the path,
+// lunge with the quadratic ease, then hold. Shared by entering and returning.
+ecoli_staged_entry :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, entry_dt: f32) {
+	bacteria_def := get_bacteria_def(hot.species)
+
+	switch cold.entry_phase {
+	case .Aiming:
+		// Turn toward the path ahead; frames 7, 8, 1 while aiming.
+		target := calculate_bezier_angle(cold.entry_path, cold.t)
+		hot.angle = angle_approach(hot.angle, target, ECOLI_ENTRY_TURN_RATE, entry_dt)
+
+		cold.entry_timer += entry_dt
+		aim_t := min(cold.entry_timer / ECOLI_ENTRY_AIM_DURATION, 1.0)
+		hot.current_frame = (6 + min(int(aim_t * 3.0), 2)) % 8
+
+		if cold.entry_timer >= ECOLI_ENTRY_AIM_DURATION {
+			cold.entry_phase = .Dashing
+			cold.entry_timer = 0.0
+		}
+	case .Dashing:
+		cold.entry_timer += entry_dt
+		t := clamp(cold.entry_timer / ECOLI_ENTRY_DASH_DURATION, 0.0, 1.0)
+		lunge_speed := cold.speed * (1.0 - t) * (1.0 - t) // fast start, settling end
+		cold.t += (lunge_speed * entry_dt) / cold.entry_path_length
+
+		if cold.t >= 1.0 {
+			cold.t = 1.0
+			hot.x = cold.formation_point.x
+			hot.y = cold.formation_point.y
+			cold.bacteria_state = .Holding
+			return
+		}
+
+		pos := bezier_calc(cold.entry_path, cold.t)
+		hot.x = pos.x
+		hot.y = pos.y
+		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+
+		// Frames 2-5 at the sheet's pace, then hold frame 6 for the rest of the dash.
+		frames_done := int((t * ECOLI_ENTRY_DASH_DURATION) / bacteria_def.frame_duration)
+		hot.current_frame = 1 + min(frames_done, 4)
+
+		if t >= 1.0 {
+			cold.entry_phase = .Pausing
+			cold.entry_timer = 0.0
+		}
+	case .Pausing:
+		hot.current_frame = 5 // frame 6 held until the pause elapses
+		cold.entry_timer += entry_dt
+		if cold.entry_timer >= ECOLI_ENTRY_PAUSE_DURATION {
+			cold.entry_phase = .Aiming
+			cold.entry_timer = 0.0
 		}
 	}
 }
@@ -508,20 +583,7 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step:
 		staph_staged_entry(hot, cold, tick_step)
 
 	case .Ecoli:
-		cold.t += (cold.speed * tick_step) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		ecoli_staged_entry(hot, cold, tick_step)
 	case .Pseudomonas:
 		cold.t += (cold.speed * tick_step) / cold.entry_path_length
 
@@ -540,25 +602,37 @@ bacteria_enter_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, tick_step:
 	}
 }
 
-bacteria_hold_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_time: f32) {
+// Angle from the bacteria's center to the player, in the game's convention.
+idle_aim_angle :: proc(hot: ^BacteriaHot, player_x, player_y: f32) -> f32 {
+	center_x := hot.x + f32(hot.width) * 0.5
+	center_y := hot.y + f32(hot.height) * 0.5
+	return math.atan2(player_y - center_y, player_x - center_x) * (180.0 / math.PI) - 90.0
+}
+
+bacteria_hold_update :: proc(
+	hot: ^BacteriaHot,
+	cold: ^BacteriaCold,
+	delta_time: f32,
+	player_x: f32,
+	player_y: f32,
+) {
 	// bacteria_def := get_bacteria_def(hot.species)
 
 	switch hot.species {
 	case .Strep:
 		hot.angle = angle_approach(hot.angle, 0.0, 2.0, delta_time)
 	case .Staph:
+		// Track the player, then rock on top in step with the idle ping-pong.
+		hot.angle = angle_approach(hot.angle, idle_aim_angle(hot, player_x, player_y), HUNTER_IDLE_TURN_RATE, delta_time)
 		if cold.idle_offset >= 0 {
-			// Rock the held sprite in step with the idle frame ping-pong.
-			hot.angle =
+			hot.angle +=
 				(f32(cold.idle_offset) - f32(STAPH_IDLE_PINGPONG_FRAMES) * 0.5) *
 				STAPH_IDLE_ANGLE_STEP
-		} else {
-			hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
 		}
 	case .Ecoli:
-		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
+		hot.angle = angle_approach(hot.angle, idle_aim_angle(hot, player_x, player_y), HUNTER_IDLE_TURN_RATE, delta_time)
 	case .Pseudomonas:
-		hot.angle = hot.angle + (0.0 - hot.angle) * (delta_time * 2.0)
+		hot.angle = angle_approach(hot.angle, 0.0, 2.0, delta_time)
 	}
 }
 
@@ -651,25 +725,56 @@ bacteria_dive_update :: proc(
 			}
 		}
 	case Zigzag_Dive:
-		dive.timer += delta_time
-		if dive.timer >= dive.cooldown {
-			dive.direction = -dive.direction
-			dive.timer = 0.0
+		switch dive.phase {
+		case .Aiming:
+			// Turn toward the player; frames 7, 8, 1 while aiming.
+			center_x := hot.x + f32(hot.width) * 0.5
+			dive.direction = player_x >= center_x ? 1 : -1
+			target := math.atan2(1.0, f32(dive.direction)) * (180.0 / math.PI) - 90.0
+			hot.angle = angle_approach(hot.angle, target, ZIGZAG_TURN_RATE, delta_time)
+
+			dive.timer += delta_time
+			aim_t := min(dive.timer / ZIGZAG_AIM_DURATION, 1.0)
+			hot.current_frame = (6 + min(int(aim_t * 3.0), 2)) % 8
+
+			if dive.timer >= ZIGZAG_AIM_DURATION {
+				dive.phase = .Dashing
+				dive.timer = 0.0
+			}
+		case .Dashing:
+			dive.timer += delta_time
+			t := clamp(dive.timer / dive.dash_duration, 0.0, 1.0)
+			lunge_speed := dive.speed * (1.0 - t) * (1.0 - t) // fast start, settling end
+
+			hot.x += f32(dive.direction) * lunge_speed * delta_time
+			hot.y += lunge_speed * delta_time
+
+			// keep the zigzag on screen so it stays visible until it dives past the bottom
+			if hot.x < 0 {
+				hot.x = 0
+				dive.direction = 1
+			} else if hot.x > f32(SCREEN_WIDTH) - f32(hot.width) {
+				hot.x = f32(SCREEN_WIDTH) - f32(hot.width)
+				dive.direction = -1
+			}
+
+			hot.angle = math.atan2(1.0, f32(dive.direction)) * (180.0 / math.PI) - 90.0
+			// Frames 2-5 at the sheet's pace, then hold frame 6 for the rest of the dash.
+			frames_done := int((t * dive.dash_duration) / bacteria_def.frame_duration)
+			hot.current_frame = 1 + min(frames_done, 4)
+
+			if t >= 1.0 {
+				dive.phase = .Pausing
+				dive.timer = 0.0
+			}
+		case .Pausing:
+			hot.current_frame = 5 // frame 6 held until the pause elapses
+			dive.timer += delta_time
+			if dive.timer >= dive.pause_duration {
+				dive.phase = .Aiming
+				dive.timer = 0.0
+			}
 		}
-
-		hot.x += f32(dive.direction) * dive.speed * delta_time
-		hot.y += dive.speed * delta_time
-
-		// keep the zigzag on screen so it stays visible until it dives past the bottom
-		if hot.x < 0 {
-			hot.x = 0
-			dive.direction = 1
-		} else if hot.x > f32(SCREEN_WIDTH) - f32(hot.width) {
-			hot.x = f32(SCREEN_WIDTH) - f32(hot.width)
-			dive.direction = -1
-		}
-
-		hot.angle = f32(dive.direction) * 45.0
 
 		if hot.y > SCREEN_HEIGHT {
 			cold.bacteria_state = .Returning
@@ -723,19 +828,7 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 	case .Staph:
 		staph_staged_entry(hot, cold, delta_time)
 	case .Ecoli:
-		cold.t += (cold.speed * delta_time) / cold.entry_path_length
-
-		if cold.t >= 1.0 {
-			cold.bacteria_state = .Holding
-			cold.t = 1.0
-			hot.x = cold.formation_point.x
-			hot.y = cold.formation_point.y
-		}
-		pos := bezier_calc(cold.entry_path, cold.t)
-		hot.x = pos.x
-		hot.y = pos.y
-
-		hot.angle = calculate_bezier_angle(cold.entry_path, cold.t)
+		ecoli_staged_entry(hot, cold, delta_time)
 	case .Pseudomonas:
 		cold.t += (cold.speed * delta_time) / cold.entry_path_length
 
@@ -753,7 +846,7 @@ bacteria_return_update :: proc(hot: ^BacteriaHot, cold: ^BacteriaCold, delta_tim
 	}
 }
 
-bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, player_x: f32) {
+bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, player_x: f32, player_y: f32) {
 	for i in 0 ..< MAX_ENEMIES {
 		hot := &bacteria.hot[i]
 		cold := &bacteria.cold[i]
@@ -769,7 +862,7 @@ bacteria_update :: proc(bacteria: ^Bacteria, delta_time: f32, tick_step: f32, pl
 		case .Entering:
 			bacteria_enter_update(hot, cold, tick_step)
 		case .Holding:
-			bacteria_hold_update(hot, cold, delta_time)
+			bacteria_hold_update(hot, cold, delta_time, player_x, player_y)
 		case .Diving:
 			if !cold.dive_initialized {
 				bacteria_dive_init(hot, cold, player_x)
@@ -884,6 +977,22 @@ bacteria_animate :: proc(
 	}
 	if hot.species == .Staph && cold.bacteria_state == .Holding {
 		speed *= STAPH_IDLE_ANIM_MULT
+	}
+	// E. coli animates in proportion to how fast it is actually moving.
+	if hot.species == .Ecoli {
+		state_speed := cold.speed
+		switch cold.bacteria_state {
+		case .Holding:
+			state_speed = f32(def.base_speed) * ECOLI_IDLE_ANIM_MULT
+		case .Diving:
+			switch &dive in cold.dive_type {
+			case Zigzag_Dive:
+				state_speed = dive.speed
+			case Sine_Dive, Scatter_Dive, Sweep_Dive:
+			}
+		case .Entering, .Returning, .Fleeing:
+		}
+		speed *= state_speed / f32(def.base_speed)
 	}
 
 	hot.animation_timer += speed
