@@ -71,12 +71,6 @@ The settled 3A.1 model:
   generator halves its columns (`(count + 1) / 2`), so the level-10 strip logs
   cap=24 yet places 4 of its share of 8 (spawn shortfall 19/23). Pre-dates 3A.8;
   fix the probe or the generator in a later slice.
-- Carve-inflation swallows layers in small regions (verification A6/A7,
-  `docs/RESULTS.md`): a frame or middle layer can probe `cap=0` after the
-  `min_spacing` inflation of later bounds (A6 middle Circle; A7 seed 1
-  region 1 and seed 3 region 0 frames), degrading patterns to core-only.
-  The fit filter only proves one point seats at `count=1`; a fix slice
-  should require post-carve `probe_layer_capacity > 0` per pattern layer.
 - Depth bias is weak for front species (verification C1, 8 seeds at level
   16): in share terms Staph and Pseudomonas skew correctly and Strep is
   neutral, but E. coli is flat (25% of back slots vs 27% of front). Front
@@ -85,6 +79,11 @@ The settled 3A.1 model:
 
 ## Recently landed
 
+- 2026-12-24: 3A.8 verified and closed (Step 5 evidence in `docs/RESULTS.md`):
+  roadmap ticked, plan archived, layer slot order recorded in DECISIONS.
+- 2026-12-24: Carve-swallow fix: the pattern picker rejects any spec with a
+  layer empty after carve (falling back to a simple kind), and forced specs
+  log empty layers. Reruns in `docs/RESULTS.md` ("Fix: carve-swallow").
 - 2026-12-24: Verification complete for 3A.8, the fire gate, and 3A.4
   (`docs/RESULTS.md`); two defects from it are tracked in Open issues.
 - 2026-12-24: 3A.4 implemented: species composed per wave and assigned

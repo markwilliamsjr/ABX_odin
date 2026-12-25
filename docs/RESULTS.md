@@ -556,3 +556,58 @@ DETERMINISTIC
 [wave 0] return: slot=32 species=Staph buffs=1
 [wave 0] return: slot=33 species=Ecoli buffs=1
 ```
+
+## Fix: carve-swallow
+```bash
+$ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 4 --waves 1 --formation grid+circle+line
+[seed] run=1
+[regions] level=4 count=1 target=1
+[region 0] x=64.0 y=18.0 w=512.0 h=90.0
+[wave 0] region 0 entry=(690, 59.76)
+[wave 0] formation forced=Grid
+[wave 0] region 0 formation=Grid layers=3
+[wave 0] region 0 layer 1 empty after carve
+[wave 0] region 0: cap=23 share=11 placed=11
+[wave 0] region 0 layer 0 kind=Grid cap=18 share=8 placed=8
+[wave 0] region 0 layer 1 kind=Circle cap=0 share=0 placed=0
+[wave 0] region 0 layer 2 kind=Line cap=5 share=3 placed=3
+[wave 0] depth back=[.Strep = 3, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0] front=[.Strep = 3, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0]
+[wave 0] activate regions=1 total=11 borrowed=0
+$ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 21 --waves 1 (seed 1)
+[wave 0] region 0 formation=Circle
+[wave 0] region 1 pattern=circle_grid
+[wave 0] region 1 pattern=circle_grid rejected (layer 0 empty after carve)
+[wave 0] region 1 formation=Line
+[wave 0] region 2 pattern=circle_grid
+[wave 0] region 2 formation=Circle layers=2
+[wave 0] region 3 formation=Grid
+[wave 0] region 4 formation=Sine
+[wave 0] region 2 layer 0 kind=Circle cap=10 share=5 placed=5
+[wave 0] region 2 layer 1 kind=Grid cap=6 share=3 placed=3
+[wave 0] depth back=[.Strep = 5, .Staph = 2, .Ecoli = 4, .Pseudomonas = 3] front=[.Strep = 1, .Staph = 3, .Ecoli = 4, .Pseudomonas = 2]
+[wave 0] activate regions=5 total=46 borrowed=0
+$ timeout 3 /tmp/opencode/abx --debug --seed 3 --level 21 --waves 1 (seed 3)
+[wave 0] region 0 pattern=grid_circle
+[wave 0] region 0 pattern=grid_circle rejected (layer 0 empty after carve)
+[wave 0] region 0 formation=Circle
+[wave 0] region 1 formation=Semicircle
+[wave 0] region 2 formation=Line
+[wave 0] region 3 formation=Sine
+[wave 0] region 4 pattern=grid_circle
+[wave 0] region 4 pattern=grid_circle rejected (layer 0 empty after carve)
+[wave 0] region 4 formation=Line
+[wave 0] depth back=[.Strep = 3, .Staph = 0, .Ecoli = 3, .Pseudomonas = 7] front=[.Strep = 3, .Staph = 4, .Ecoli = 4, .Pseudomonas = 0]
+[wave 0] activate regions=5 total=45 borrowed=0
+$ timeout 3 /tmp/opencode/abx --debug --seed 1 --level 4 --waves 1 --formation grid+circle (A4 regression)
+[seed] run=1
+[regions] level=4 count=1 target=1
+[region 0] x=64.0 y=18.0 w=512.0 h=90.0
+[wave 0] region 0 entry=(690, 59.76)
+[wave 0] formation forced=Grid
+[wave 0] region 0 formation=Grid layers=2
+[wave 0] region 0: cap=35 share=11 placed=11
+[wave 0] region 0 layer 0 kind=Grid cap=18 share=6 placed=6
+[wave 0] region 0 layer 1 kind=Circle cap=17 share=5 placed=5
+[wave 0] depth back=[.Strep = 2, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0] front=[.Strep = 2, .Staph = 0, .Ecoli = 0, .Pseudomonas = 0]
+[wave 0] activate regions=1 total=11 borrowed=0
+```

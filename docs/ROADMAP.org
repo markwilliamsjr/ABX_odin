@@ -309,10 +309,10 @@ cross-references in the other docs.
 - [X] **3A.7 Filled V** — nested V outlines, outer first, so a V wave fills its
       wedge instead of drawing one outline.
       Plan: [[file:plans/archive/3A.7-filled-v.md][3A.7 implementation steps (archived)]].
-- [ ] **3A.8 Composite formations** — up to four nested layers (frame + core)
+- [X] **3A.8 Composite formations** — up to four nested layers (frame + core)
       with carve-outs and a capacity-proportional split; seeded pattern table
       plus a ~--formation grid+circle~ override.
-      Plan: [[file:plans/3A.8-composite-formations.md][3A.8 implementation steps]].
+      Plan: [[file:plans/archive/3A.8-composite-formations.md][3A.8 implementation steps (archived)]].
 - [ ] **3A.9 Region shapes** — non-rectangular regions as compound shapes: merge
       adjacent BSP leaves into one multi-rect region (L and T first, S later),
       generating and counting per rect. Carve-outs (a rect minus inner rects)

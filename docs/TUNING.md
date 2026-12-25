@@ -79,6 +79,9 @@ first pass and needs testing; the probability and lull tables are tuned by feel.
 | V ring gap | `min_spacing` (perpendicular) | `src/procedural.odin` |
 | Sine amplitude fraction / frequency | seeded 0.5–1.0 / 1.0–2.0 | `src/level.odin` |
 | Region kind filter | literal: a kind must seat at least one; consider capacity weighting | `src/level.odin` |
+| Formation pattern chance | 0/80/120/180/250 permille by block vs simple kinds | `src/level.odin` |
+| Composite patterns | grid_circle, grid_v, line_circle, circle_grid (2 layers) | `src/level.odin` |
+| Composite inner bounds | centered, half previous layer size per axis; dropped below `min_spacing` | `src/level.odin` |
 
 Formation spacing is derived per wave: the widest `width`/`height` among the
 unlocked species plus `FORMATION_SPACING_GAP`. The gap is an open tuning number;

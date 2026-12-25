@@ -335,6 +335,9 @@ count invariant, and moving the remainder keeps the level total exact.
   matched by stored index, because different waves can generate identical
   coordinates. 3A.3 and 3A.4 must preserve this.
 - The snapshot is one-shot; deaths after activation are not refilled.
+- Composite formation slots are ordered layer first (frame) within each
+  region, so fill borrowing seats borrowed destinations into outer slots
+  first (3A.8).
 - The fill wave's path is its own.
 - Deferred generation means final size drives layout; the layout still derives
   from the wave seed.
