@@ -26,6 +26,9 @@ Config :: struct {
 	formation_layers:       [MAX_FORMATION_LAYERS]FormationKind,
 	formation_layer_count:  int,
 	formation_set:          bool,
+	capture_dir:            string,
+	capture_seconds:        f32,
+	capture_fps:            int,
 }
 
 config_default :: proc(config: ^Config) {
@@ -44,6 +47,9 @@ config_default :: proc(config: ^Config) {
 	config.formation_layers[0] = .Line
 	config.formation_layer_count = 1
 	config.formation_set = false
+	config.capture_dir = ""
+	config.capture_seconds = 5.0
+	config.capture_fps = 30
 }
 
 parse_formation_kind :: proc(name: string) -> (FormationKind, bool) {
@@ -246,6 +252,40 @@ parse_args :: proc(config: ^Config, args: []string) -> CLI_State {
 			config.formation = layers[0]
 			config.formation_set = true
 			index += 2
+		} else if args[index] == "--capture-dir" {
+			if (index + 1) >= len(args) {
+				return .ERROR
+			}
+			config.capture_dir = args[index + 1]
+			index += 2
+		} else if args[index] == "--capture-seconds" {
+			if (index + 1) >= len(args) {
+				return .ERROR
+			}
+			seconds, ok := strconv.parse_f64(args[index + 1])
+			if !ok || seconds <= 0 {
+				fmt.eprintfln(
+					"Invalid value %q for capture-seconds. Must be a number greater than 0",
+					args[index + 1],
+				)
+				return .ERROR
+			}
+			config.capture_seconds = f32(seconds)
+			index += 2
+		} else if args[index] == "--capture-fps" {
+			if (index + 1) >= len(args) {
+				return .ERROR
+			}
+			fps, ok := strconv.parse_int(args[index + 1])
+			if !ok || fps < 1 || fps > 240 {
+				fmt.eprintfln(
+					"Invalid value %q for capture-fps. Must be a number between 1 and 240",
+					args[index + 1],
+				)
+				return .ERROR
+			}
+			config.capture_fps = fps
+			index += 2
 		} else if args[index] == "-h" || args[index] == "--help" {
 			return .HELP
 		} else {
@@ -273,6 +313,9 @@ help_useage :: proc() {
 	fmt.println("  --fakeout <n>   Override the fake-out chance in permille - <0..1000>")
 	fmt.println("  --lull <n>      Override the fake-out lull in ticks")
 	fmt.println("  --formation <f> Force a layout - <line|v|semi|circle|grid|staggered|sine>, optionally composite e.g. grid+circle")
+	fmt.println("  --capture-dir <dir> Capture idle PNG frames to <dir> and exit (needs SDL_VIDEODRIVER=offscreen)")
+	fmt.println("  --capture-seconds <n> Capture duration in seconds - default <5>")
+	fmt.println("  --capture-fps <n>   Capture frame rate - default <30>")
 	fmt.println("  -h, --help      Show help menu")
 	fmt.println("")
 	fmt.println("The active seed is printed at startup. Reproduce a run by")

@@ -127,7 +127,11 @@ initialize_sdl :: proc(g: ^Game) -> bool {
 	}
 	sdl.SetHint(sdl.HINT_RENDER_SCALE_QUALITY, "0")
 	flags := BASE_RENDERER_FLAGS
-	if g.config.vsync do flags |= sdl.RENDERER_PRESENTVSYNC
+	if len(g.config.capture_dir) > 0 {
+		flags = sdl.RENDERER_SOFTWARE
+	} else if g.config.vsync {
+		flags |= sdl.RENDERER_PRESENTVSYNC
+	}
 	g.renderer = sdl.CreateRenderer(g.window, -1, flags)
 	sdl.RenderSetLogicalSize(g.renderer, SCREEN_WIDTH, SCREEN_HEIGHT)
 	if g.renderer == nil {
@@ -801,6 +805,65 @@ game_cleanup :: proc(g: ^Game) {
 	sdl.Quit()
 }
 
+// ---- Capture ----
+
+// Headless asset capture: step the ship's idle systems at a fixed rate and
+// save transparent PNG frames of the drawn ship + embers only. Run with
+// SDL_VIDEODRIVER=offscreen and --capture-dir <dir>; assemble a GIF with
+// ffmpeg, cropping around the centered ship (player drawn at (304, 116)).
+capture_run :: proc(game: ^Game) {
+	config := &game.config
+	os.make_directory_all(config.capture_dir)
+
+	player := &game.world.player
+	player.current_ammo = .Balanced
+	player.move_dir = 0
+	player.x = f32(SCREEN_WIDTH-SHIP_FRAME_WIDTH) / 2
+	player.y = f32(SCREEN_HEIGHT)/2 - 64.0 // headroom for embers below the ship
+
+	texture := sdl.CreateTexture(game.renderer, .RGBA8888, .TARGET, SCREEN_WIDTH, SCREEN_HEIGHT)
+	if texture == nil {
+		fmt.eprintfln("[capture] CreateTexture failed: %s", sdl.GetError())
+		return
+	}
+	defer sdl.DestroyTexture(texture)
+
+	pixels := make([]u8, SCREEN_WIDTH*SCREEN_HEIGHT*4)
+	defer delete(pixels)
+
+	step := 1.0 / f32(config.capture_fps)
+	frames := int(config.capture_seconds * f32(config.capture_fps) + 0.5)
+	keystate := sdl.GetKeyboardState(nil)
+	rect := sdl.Rect{0, 0, SCREEN_WIDTH, SCREEN_HEIGHT}
+	pitch := i32(SCREEN_WIDTH * 4)
+	format := u32(sdl.PixelFormatEnum.RGBA8888)
+
+	for i in 0 ..< frames {
+		player_update(player, keystate, step)
+		ember_update(&game.world.embers, player, step)
+
+		sdl.SetRenderTarget(game.renderer, texture)
+		sdl.SetRenderDrawColor(game.renderer, 0, 0, 0, 0)
+		sdl.RenderClear(game.renderer)
+		render_player(&game.world, &game.assets, game.renderer)
+		render_embers(&game.world, game.renderer)
+		sdl.RenderReadPixels(game.renderer, &rect, format, raw_data(pixels), pitch)
+		sdl.SetRenderTarget(game.renderer, nil)
+
+		surface := sdl.CreateRGBSurfaceWithFormatFrom(raw_data(pixels), SCREEN_WIDTH, SCREEN_HEIGHT, 32, pitch, format)
+		if surface == nil {
+			fmt.eprintfln("[capture] CreateRGBSurface failed: %s", sdl.GetError())
+			return
+		}
+		path := fmt.ctprintf("%s/frame_%04d.png", config.capture_dir, i)
+		if sdl_image.SavePNG(surface, path) != 0 {
+			fmt.eprintfln("[capture] SavePNG failed for %s: %s", path, sdl.GetError())
+		}
+		sdl.FreeSurface(surface)
+	}
+	fmt.printfln("[capture] wrote %v frames to %s", frames, config.capture_dir)
+}
+
 // ---- Main ----
 
 main :: proc() {
@@ -830,6 +893,10 @@ main :: proc() {
 	}
 	game_init(&game)
 	game.debug.debug_enabled = game.config.debug
+	if len(game.config.capture_dir) > 0 {
+		capture_run(&game)
+		return
+	}
 	event: sdl.Event
 	last_time := sdl.GetTicks()
 	running := true
